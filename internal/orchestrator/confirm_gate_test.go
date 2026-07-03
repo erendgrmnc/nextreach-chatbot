@@ -59,6 +59,28 @@ func TestExecuteFinalize_NoCompanyNudgeWhenDeclinedOrKnown(t *testing.T) {
 	}, "known company must not be asked again")
 }
 
+// A goodbye flag while a complete request sits unsubmitted must be refused:
+// "nothing to add" answers the bot's own submit question, it is not a
+// farewell. Seen live: a consented lead was lost to conversation_over.
+func TestExecuteUpdateLead_GoodbyeWithPendingLeadDemandsFinalize(t *testing.T) {
+	orch := &Orchestrator{}
+	state := &lead.SlotState{
+		Intent:       string(lead.IntentIntegration),
+		Problem:      "custom payment API integration",
+		Company:      "Tarla",
+		Email:        "owner@tarla.com",
+		VisitorTurns: 3,
+	}
+	turn := &turnContext{state: state}
+
+	args, err := json.Marshal(map[string]any{"conversation_over": true})
+	assert.NoError(t, err)
+	result := orch.executeUpdateLead(turn, args)
+
+	assert.Contains(t, result, "call finalize_lead")
+	assert.False(t, state.Concluded, "the conversation must not conclude with an unsubmitted lead")
+}
+
 // Plan §3: finalize requires ENOUGH ∧ email ∧ visitor confirmation. Handing
 // over the email is not the confirmation — a finalize on the same turn the
 // email arrived must be refused so the model asks before submitting.

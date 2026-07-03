@@ -40,6 +40,8 @@ func TestTurnWasOffTopic(t *testing.T) {
 		{"status check is engagement", turnContext{lookupUsed: true}, "any update on my request?", false},
 		{"finalize turn is engagement", turnContext{ticketID: "t1"}, "evet", false},
 		{"product keyword is engagement", turnContext{}, "peki fiyat ne kadar", false},
+		{"short affirmative reply is engagement", turnContext{}, "Evet lütfen", false},
+		{"short decline reply is engagement", turnContext{}, "Yok teşekkürler", false},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {

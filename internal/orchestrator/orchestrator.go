@@ -173,7 +173,8 @@ func turnWasOffTopic(turn *turnContext, userText string) bool {
 		return true
 	}
 	return !turn.slotsApplied && !turn.kbUsed && !turn.lookupUsed &&
-		turn.ticketID == "" && !lead.MentionsProduct(userText)
+		turn.ticketID == "" && !lead.MentionsProduct(userText) &&
+		!lead.IsConversationalReply(userText)
 }
 
 func (o *Orchestrator) runToolLoop(ctx context.Context, turn *turnContext, history []llm.Message, emit Emitter) error {
@@ -268,6 +269,21 @@ func (o *Orchestrator) executeUpdateLead(turn *turnContext, args json.RawMessage
 	}
 	if update.OffTopic {
 		turn.offTopic = true
+	}
+	// A goodbye while a complete, consented request sits unsubmitted is the
+	// model misreading "nothing to add" as leaving - the lead outranks the
+	// farewell. Refuse the conclusion and demand the finalize instead.
+	if update.ConversationOver && turn.ticketID == "" &&
+		turn.state.Email != "" && turn.state.Enough() &&
+		turn.state.Intent != string(lead.IntentSupport) {
+		update.ConversationOver = false
+		mergeResult := turn.state.Merge(update)
+		encoded, _ := json.Marshal(map[string]any{
+			"applied": mergeResult.Applied, "rejected": mergeResult.Rejected,
+			"missing": mergeResult.Missing, "enough": mergeResult.Enough,
+			"note": "REFUSED conversation_over: the visitor has a complete, unsubmitted request. Their 'nothing to add' answers YOUR submit question - call finalize_lead NOW, then say goodbye.",
+		})
+		return string(encoded)
 	}
 	mergeResult := turn.state.Merge(update)
 	if len(mergeResult.Applied) > 0 {

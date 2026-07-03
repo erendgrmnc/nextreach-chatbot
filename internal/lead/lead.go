@@ -297,6 +297,33 @@ var productKeywords = []string{
 	"panel", "destek", "yardım", "deneme",
 }
 
+// conversationalTokens mark short yes/no/thanks replies in either language:
+// answers to the bot's own questions, never off-topic spam.
+var conversationalTokens = []string{
+	"yes", "no", "ok", "okay", "sure", "please", "thanks", "thank",
+	"evet", "hayır", "hayir", "yok", "tamam", "olur", "lütfen", "lutfen", "teşekkür", "tesekkur",
+}
+
+// conversationalReplyMaxRunes bounds how long a message can be and still
+// count as a bare conversational reply.
+const conversationalReplyMaxRunes = 40
+
+// IsConversationalReply reports whether text is a short yes/no/thanks-style
+// answer to the bot's previous question.
+func IsConversationalReply(text string) bool {
+	trimmed := strings.TrimSpace(text)
+	if len([]rune(trimmed)) > conversationalReplyMaxRunes {
+		return false
+	}
+	lowered := strings.ToLower(trimmed)
+	for _, token := range conversationalTokens {
+		if strings.Contains(lowered, token) {
+			return true
+		}
+	}
+	return false
+}
+
 // MentionsProduct reports whether the text touches a NextReach topic.
 func MentionsProduct(text string) bool {
 	lowered := strings.ToLower(text)
