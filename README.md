@@ -1,36 +1,32 @@
 # NextReach · Web Chatbot Contact Agent
 
-**English** (below) · **Türkçe** için [aşağı inin](#turkce)
+**English** below · **Türkçe** için [aşağı inin](#turkce)
 
-A landing-page chatbot that replaces the "Contact Sales" form: it opens instantly, answers the
-visitor's question first, understands *who / why / how urgent*, and produces a sales-ready
-lead. A small admin view lets the team triage today's requests.
+A landing-page chatbot that replaces the "Contact Sales" form. It answers the visitor's
+question first, learns who they are and why they're reaching out, and turns the conversation
+into a scored, sales-ready lead. A small admin view lets the team triage the day's requests.
 
-> Design docs: [`docs/plan.md`](./docs/plan.md) and the diagrams in [`docs/`](./docs/).
+**Live demo:** https://nextreach-case.vercel.app · **API docs:** https://nextreach-case.vercel.app/api/docs
+· **Design docs:** [`docs/plan.md`](./docs/plan.md) + diagrams in [`docs/`](./docs/)
 
-**Live demo:** https://nextreach-case.vercel.app · API docs: https://nextreach-case.vercel.app/api/docs
+## Run it locally
 
-## How to run locally
-
-**One command with Docker Desktop** (builds the image, starts Postgres 16 + the app):
+One command with Docker Desktop (builds the image, starts Postgres 16 + the app):
 
 ```sh
 scripts/deploy-local.sh        # macOS / Linux / Git Bash
 scripts\deploy-local.bat       # Windows cmd
 ```
 
-Then open http://localhost:8080 (chat widget) and http://localhost:8080/admin
-(token: `dev-admin-token`, supplied by the script; the server refuses to start without an
-`ADMIN_TOKEN`). Re-running replaces the app container and keeps the DB volume; `--fresh`
-drops the volume too.
+Open http://localhost:8080 (chat) and http://localhost:8080/admin (token: `dev-admin-token`).
+Re-running keeps the database; `--fresh` wipes it too.
 
-**No API key needed:** with `LLM_API_KEY` unset the server uses a deterministic mock adapter
-that walks the real tool loop (`search_kb` → `update_lead` → `finalize_lead`), in English and
-Turkish. For a real LLM, copy `.env.example` to `.env` and set `LLM_API_KEY`, `LLM_BASE_URL`
-and `LLM_MODEL`. Any OpenAI-compatible endpoint works; pick a model that is reliable at tool
-calling (model notes are in `.env.example`).
+**No API key needed.** With `LLM_API_KEY` unset, a built-in mock plays the LLM
+deterministically, in English and Turkish, through the same tool loop a real model would use.
+For a real LLM, copy `.env.example` to `.env` and set `LLM_API_KEY`, `LLM_BASE_URL`,
+`LLM_MODEL` — any OpenAI-compatible endpoint works (model notes in `.env.example`).
 
-**Without Docker** (Go 1.24+, Node 20+, a Postgres):
+Without Docker (Go 1.24+, Node 20+, a Postgres):
 
 ```sh
 cd frontend && npm install && npm run build && cd ..    # builds into internal/web/dist
@@ -38,298 +34,245 @@ DATABASE_URL=postgres://... ADMIN_TOKEN=... go run ./cmd/server   # migrations a
 ```
 
 Frontend dev loop: `cd frontend && npm run dev` (proxies `/api` to :8080).
-Tests: `go test ./...` covers the scorer, the ENOUGH rule, merge rules, the dedup gate, the
-grounding guard, finalize gates, rate limiting and the mock adapter.
+Tests: `go test ./...` covers all the decision logic below, rate limiting and the mock.
 
-## Tech choices and why
+## Tech choices, briefly
 
-The full decision table is in [`docs/plan.md` §2](./docs/plan.md). Short version:
+Full decision table: [`docs/plan.md` §2](./docs/plan.md).
 
-- **React + Vite + TS SPA.** A widget plus an admin view needs no SSR or SEO, so Next.js
-  would be dead weight.
-- **Go with stdlib `net/http`.** Go 1.22 `ServeMux` does method + pattern routing, so there is
-  no router dependency. Goroutine-per-request suits a long-lived SSE server. Backend deps are
-  pgx, goose and testify only.
-- **Postgres for everything** (leads, conversations, KB templates). One store, no extra infra;
-  goose migrations are embedded and auto-apply at startup.
-- **Provider-agnostic LLM interface.** An OpenAI-compatible adapter (with retry and
-  Retry-After handling for rate limits) plus a keyless deterministic mock, chosen by config.
-- **Conversation state is server-authoritative.** Go owns the ENOUGH rule, the finalize gates,
-  the dedup transaction and the grounding backstop; the LLM only proposes.
+- **React + Vite + TS SPA** — a widget and an admin view need no SSR/SEO; Next.js would be
+  dead weight.
+- **Go, stdlib `net/http`** — the built-in router is enough, and goroutines suit long-lived
+  streaming (SSE) connections. Backend deps: pgx, goose, testify only.
+- **Postgres for everything** — leads, conversations, KB content in one store; embedded
+  migrations auto-apply at startup.
+- **Swappable LLM** — one interface, behind it an OpenAI-compatible adapter (with retries)
+  or the keyless mock, chosen by config.
+- **The server decides, the model proposes.** Everything that must be reliable — when the bot
+  knows enough, whether a lead may be created, duplicate detection, blocking made-up price
+  claims — is plain Go code, not model judgment.
 
-### Why deploy on Vercel (single Go container)
+### Why Vercel (one Go container)
 
-The whole app is one Go binary that embeds the built React app and serves `/api` plus static
-files from a single origin (no CORS). It ships as a container via `Dockerfile.vercel`, which
-keeps frontend and backend on one platform with one pipeline: git-push deploys, per-PR preview
-URLs, secrets scoped per environment.
+The whole app is one Go binary embedding the built React app, serving API + static files from
+a single origin (no CORS). It deploys as a container (`Dockerfile.vercel`): git-push deploys,
+per-PR preview URLs, Neon Postgres via the Marketplace. Active-CPU pricing fits an idle-heavy
+widget, and the same Dockerfile runs on Render, Fly or `docker run` — no lock-in. Accepted
+trade-offs: cold starts on the Hobby tier (seconds for a static Go binary, plus a
+`/api/health` pinger) and SSE counting toward the function time cap (fine — one chat turn per
+stream).
 
-- **Cost fits the traffic shape.** Active-CPU pricing bills execution, not wall time, and a
-  contact widget is idle-heavy.
-- **No lock-in.** The same Dockerfile runs on Render, Fly or `docker run` locally; Vercel is a
-  deployment detail, not an architecture commitment.
-- **Neon integrates natively** through the Vercel Marketplace, and its database branching
-  pairs with preview deployments.
-- **Accepted caveats:** SSE time counts toward the function duration cap (fine, one chat turn
-  per stream); the Hobby tier cold-starts after idle (a static Go binary keeps that to
-  seconds, and a pinger on `/api/health` mitigates it); containers are stateless by design
-  since all state lives in Postgres.
+## What shipped, what was cut, what's next
 
-## What was cut, and what I would add with more time
+**Shipped in the 6h window:** the full chat-to-lead pipeline (capturing visitor details, an
+explicit email-confirmation step, duplicate-safe lead creation, deterministic scoring), an
+LLM-written summary + suggested reply per lead, the admin view (search, filters, sorting,
+transcript drawer, status workflow), English + Turkish, the keyless mock, and security
+hardening (required admin token, rate limiting, conversation caps, hashed IPs, distroless
+image).
 
-Shipped and verified: the full chat-to-lead pipeline (slot capture, email gate with explicit
-confirmation, one-transaction finalize with 7-day dedup, deterministic scoring), post-commit
-LLM enrichment (rep-facing summary + suggested reply per ticket, degrading to `needs_review`
-on failure), the admin roster (search, filters, sorting, drawer with transcript modal, status
-workflow), EN/TR support, the keyless mock, security hardening (required admin token,
-constant-time auth, trusted-proxy rate limiting, conversation caps, security headers, nonroot
-distroless image).
+**Cut from the 6h clock, delivered afterwards** (boundary visible in commit history): the
+Vercel deployment above; full-text KB search with typo/paraphrase fallback, tuned against a
+labeled test set; returning-visitor recognition ("here are your open requests"); admin extras
+(server-side filters, a stats funnel, contact history, OpenAPI docs at `/api/docs`); deeper
+tests (frontend unit tests, a Go integration suite against a real Postgres, Playwright E2E).
 
-Deliberately out of the 6h clock — and since delivered in the out-of-clock roadmap phase
-(commit history shows the boundary):
+**Still open, in priority order:** email magic-link verification (today an unverified email
+can attach a conversation to an existing ticket — verification makes that merge safe);
+vector-search RAG once the KB outgrows full-text search; CAPTCHA (Turnstile) as the next
+anti-abuse step.
 
-- **Vercel deployment** — live at the URL above (Dockerfile container + Neon via the
-  Vercel Marketplace).
-- **Full-text KB search** — language-aware `tsvector` over 50 chunks from `docs/kb`, rank
-  abstention, `pg_trgm` paraphrase/typo fallback, threshold pinned against a labeled
-  should-answer/should-abstain set.
-- **`get_my_tickets`** + returning-visitor greeting (coarse status only; identity resolved
-  server-side, pre-filled for returning visitors).
-- **Admin extras** — server-side intent/status/search filters, `/api/admin/stats` funnel,
-  entity contact history; **funnel events**; **Idempotency-Key** on the fallback finalize;
-  **OpenAPI docs** at `/api/docs`.
-- **Test depth** — Vitest+RTL unit tests, a Go integration suite (finalize race, email
-  collision, SSE, KB labeled set) against an ephemeral Postgres, Playwright E2E.
+## How I read the PRD's open questions
 
-Still open, in rough priority order:
-
-- **Email magic-link verification**, which also unlocks safer identity merging (today an
-  unverified email can attach a conversation to an existing ticket).
-- **pgvector hybrid RAG** once the KB outgrows a few hundred documents or paraphrase misses
-  show up in abstention logs; embedding-based dedup after that.
-- **Turnstile** (CAPTCHA) as the next anti-abuse rung, plus HMAC for IP hashes and a forced
-  Secure cookie flag in production config.
-
-## How I interpreted the PRD's open questions
-
-**What does the bot ask, in what order, and when does it stop?**
-It answers the visitor's question first, then asks at most one question per turn, only for
-empty slots: the reason they reached out ("problem"), company, company size, timing, name.
-Intent (pricing / demo / integration / support / partnership / other) is inferred, never
-asked. Email is the single required field and is requested at the commitment moment, not at
-the door; after at most 3 answered questions the bot must ask for it before answering more
-(bounds anonymous LLM spend). "Enough" is a deterministic Go rule, not a model feeling:
-intent + (problem or one qualifier or an explicit decline) + at least one turn. Hard stops:
-"just submit", 12 visitor turns, or a slot declined twice. Before submitting, the bot recaps
-and asks whether the visitor wants to add anything; handing over an email is not treated as
-confirmation.
+**What does the bot ask, and when does it stop?**
+It answers first, then asks at most one question per turn, only about what it doesn't know
+yet: why they're reaching out, company, company size, timing, name. Intent (pricing / demo /
+integration / support / …) is inferred, never asked. Email is the only required field,
+requested at the moment of commitment rather than at the door — though after 3 answered
+questions the bot asks for it before continuing, so anonymous visitors can't run up LLM
+costs. **"Enough to submit" is a fixed server-side rule, not the model's feeling:** the lead
+may be created once the bot knows the intent plus either the visitor's problem, one
+qualifying detail, or an explicit "I'd rather not say". Hard stops: "just submit", 12 visitor
+turns, or a question declined twice. Before submitting, the bot recaps and asks if anything's
+missing.
 
 **Tone and personality?**
 The bot is "Nex": warm, competent, concise, never pushy, at most one emoji per conversation.
-It answers first and asks second. It never invents product facts: any pricing or product
-claim must come from a KB lookup, backed by a deterministic regex guard that blocks ungrounded
-price claims. It speaks English and Turkish (the widget auto-detects and the visitor can
-toggle).
+It never invents product facts — any price or product claim must come from a knowledge-base
+lookup, backed by a regex guard that blocks unbacked price claims. English and Turkish,
+auto-detected with a manual toggle.
 
 **How does sales tell a good lead from a bad one?**
-A deterministic score in Go, visible with its reasons in the admin drawer: reachability 30
-(work email beats free mail; disposable domains are junk), intent 25, ICP fit 20 (company,
-size, e-commerce; unknown scores zero, never guessed), urgency 15, completeness 10. Tiers:
-Hot ≥ 70, Warm ≥ 45, Cold below, and a Junk override that hides (not deletes) spam.
+A deterministic score computed in Go, shown with its reasons in the admin drawer: reachability
+30 pts (work email beats free mail; disposable domains mean junk), intent 25, company fit 20
+(unknown scores zero, never guessed), urgency 15, completeness 10. Hot ≥ 70, Warm ≥ 45,
+otherwise Cold; obvious spam is tagged Junk and hidden, not deleted.
 
 **What should the admin view show?**
-The question the team actually asks is "who reached out today and why", so the default view is
+The team's real question is "who reached out today and why", so that's the default view:
 today's requests (Europe/Istanbul), sorted by score, with tier badges, intent chips and a
-one-line summary. Stat tiles (total / Hot / Warm / Cold), free-text search, tier, intent and
-status filters, sortable columns, and a detail drawer with the "why", the score breakdown,
-the full transcript and a status workflow (new → in review → closed). Junk is hidden by
-default. The table becomes cards on phones.
+one-line summary. Stat tiles, search, filters, sortable columns; a drawer shows the score
+breakdown, full transcript and a status workflow (new → in review → closed). Junk is hidden
+by default; the table becomes cards on phones.
 
 **Spam, empty requests, bot traffic?**
-Cheapest defenses first, and none of them hard-block a real visitor: per-IP rate limiting
-(spoof-resistant: X-Forwarded-For is honored only behind a declared trusted proxy), a 4 KB
-message cap, the pre-email question cap, a 40-turn conversation cap, disposable-domain and
-honeypot checks at the email slot, and a spam score at finalize that tags leads as Junk
-rather than dropping them. IPs are stored hashed. A support request never creates a sales
-ticket at all: the bot shares the support channel and keeps the roster clean.
+Cheapest defenses first, none of which block a real visitor: spoof-resistant per-IP rate
+limiting, a 4 KB message cap, the pre-email question cap, a 40-turn conversation cap,
+disposable-domain and honeypot checks at the email step, and a spam score that tags leads
+Junk instead of dropping them. IPs are stored hashed. Support requests never create sales
+tickets — the bot shares the support channel instead.
 
 **What if the visitor refuses to answer?**
-Every slot except email is decline-tolerant: the bot says "no problem", records the decline,
-never asks again, and the scorer simply gets less signal. Declining the email means no ticket
-is created, ever; the bot keeps answering questions and the drop is a funnel event. The plain
-email + message form appears only when the LLM or the stream fails, so a lead is never lost
-to an outage.
+Every question except email can be declined: the bot says "no problem", never asks again, and
+the score simply has less signal. Declining the email means no ticket is ever created — the
+bot keeps answering, and the drop is logged. A plain email + message form appears only if the
+LLM or the stream fails, so an outage never loses a lead.
 
 ## Time log
 
-_**Total time:** X h Y m — fill in before submitting (hard 6h limit; commits after the stated
-time are out of evaluation scope)._
+_**Total:** X h Y m — fill in before submitting (hard 6h limit; later commits are out of
+evaluation scope)._
 
 ---
 
 <a id="turkce"></a>
 
-# NextReach · Web Chatbot İletişim Agent'ı (Türkçe)
+# NextReach · Web Chatbot İletişim Ajanı (Türkçe)
 
-"Contact Sales" formunun yerini alan bir landing-page chatbot'u: anında açılır, önce
-ziyaretçinin sorusunu yanıtlar, *kim / neden / ne kadar acil* bilgisini anlar ve satış
-ekibinin harekete geçebileceği bir talep üretir. Küçük bir admin görünümü ekibin günün
-taleplerini önceliklendirmesini sağlar.
+"Contact Sales" formunun yerine geçen bir landing-page chatbot'u. Önce ziyaretçinin sorusunu
+yanıtlıyor, kim olduğunu ve neden yazdığını öğreniyor, konuşmayı puanlanmış ve satışa hazır
+bir lead'e dönüştürüyor. Küçük bir admin ekranı da ekibin günün taleplerini hızla gözden
+geçirmesini sağlıyor.
 
-> Tasarım dokümanları: [`docs/plan.md`](./docs/plan.md) ve [`docs/`](./docs/) içindeki
-> diyagramlar.
-
-**Canlı demo:** https://nextreach-case.vercel.app · API dokümanı: https://nextreach-case.vercel.app/api/docs
+**Canlı demo:** https://nextreach-case.vercel.app · **API dokümantasyonu:** https://nextreach-case.vercel.app/api/docs
+· **Tasarım dokümanları:** [`docs/plan.md`](./docs/plan.md) + [`docs/`](./docs/) içindeki diyagramlar
 
 ## Lokalde çalıştırma
 
-**Docker Desktop ile tek komut** (imajı derler, Postgres 16 + uygulamayı başlatır):
+Docker Desktop varsa tek komut yeter (imajı derler, Postgres 16 + uygulamayı başlatır):
 
 ```sh
 scripts/deploy-local.sh        # macOS / Linux / Git Bash
 scripts\deploy-local.bat       # Windows cmd
 ```
 
-Sonra http://localhost:8080 (sohbet widget'ı) ve http://localhost:8080/admin adreslerini açın
-(token: `dev-admin-token`, script sağlar; sunucu `ADMIN_TOKEN` olmadan başlamaz). Script'i
-yeniden çalıştırmak uygulama container'ını değiştirir, veritabanı volume'unu korur; `--fresh`
-volume'u da siler.
+Ardından http://localhost:8080 (sohbet) ve http://localhost:8080/admin (token:
+`dev-admin-token`) adreslerini açın. Komutu tekrar çalıştırmak veritabanını korur; `--fresh`
+veritabanını da sıfırlar.
 
-**API anahtarı gerekmez:** `LLM_API_KEY` boşken sunucu, gerçek araç döngüsünü (`search_kb` →
-`update_lead` → `finalize_lead`) İngilizce ve Türkçe yürüten deterministik bir mock adaptör
-kullanır. Gerçek bir LLM için `.env.example` dosyasını `.env` olarak kopyalayıp `LLM_API_KEY`,
-`LLM_BASE_URL` ve `LLM_MODEL` değerlerini girin. OpenAI uyumlu her uç nokta çalışır; araç
-çağrılarında güvenilir bir model seçin (model notları `.env.example` içinde).
+**API anahtarı şart değil.** `LLM_API_KEY` tanımlı değilse, LLM'in yerine deterministik bir
+mock geçer — gerçek bir modelin izleyeceği araç döngüsünün aynısını Türkçe ve İngilizce
+yürütür. Gerçek bir LLM için `.env.example` dosyasını `.env` olarak kopyalayıp `LLM_API_KEY`,
+`LLM_BASE_URL` ve `LLM_MODEL` değerlerini doldurun; OpenAI uyumlu her uç nokta çalışır (model
+önerileri `.env.example` içinde).
 
-**Docker'sız** (Go 1.24+, Node 20+, bir Postgres):
+Docker olmadan (Go 1.24+, Node 20+ ve bir Postgres gerekir):
 
 ```sh
-cd frontend && npm install && npm run build && cd ..    # internal/web/dist içine derler
-DATABASE_URL=postgres://... ADMIN_TOKEN=... go run ./cmd/server   # migration'lar otomatik
+cd frontend && npm install && npm run build && cd ..    # çıktı internal/web/dist'e gider
+DATABASE_URL=postgres://... ADMIN_TOKEN=... go run ./cmd/server   # migration'lar otomatik uygulanır
 ```
 
-Frontend geliştirme: `cd frontend && npm run dev` (`/api`'yi :8080'e proxy'ler).
-Testler: `go test ./...` puanlayıcıyı, ENOUGH kuralını, birleştirme kurallarını, dedup
-kapısını, grounding korumasını, finalize kapılarını, rate limiting'i ve mock adaptörü kapsar.
+Frontend geliştirme: `cd frontend && npm run dev` (`/api` isteklerini :8080'e yönlendirir).
+Testler: `go test ./...` — aşağıda anlatılan karar mantığını, rate limiting'i ve mock'u kapsar.
 
-## Teknoloji seçimleri ve gerekçeleri
+## Teknoloji seçimleri, kısaca
 
-Tam karar tablosu [`docs/plan.md` §2](./docs/plan.md) içinde. Kısaca:
+Kararların tam tablosu [`docs/plan.md` §2](./docs/plan.md) içinde.
 
-- **React + Vite + TS SPA.** Widget + admin görünümü için SSR veya SEO gerekmez; Next.js
-  gereksiz yük olurdu.
-- **Go, stdlib `net/http`.** Go 1.22 `ServeMux` metot + desen yönlendirmesi yapar, router
-  bağımlılığı yoktur. İstek başına goroutine, uzun ömürlü bir SSE sunucusuna uyar. Backend
-  bağımlılıkları yalnızca pgx, goose ve testify.
-- **Her şey için Postgres** (talepler, konuşmalar, KB şablonları). Tek depo, ek altyapı yok;
-  goose migration'ları gömülüdür ve açılışta otomatik uygulanır.
-- **Sağlayıcı bağımsız LLM arayüzü.** OpenAI uyumlu adaptör (rate limit için retry ve
-  Retry-After desteğiyle) + anahtarsız deterministik mock; seçim konfigürasyonla yapılır.
-- **Konuşma durumu sunucu otoritesindedir.** ENOUGH kuralı, finalize kapıları, dedup
-  transaction'ı ve grounding denetimi Go'dadır; LLM yalnızca önerir.
+- **React + Vite + TS SPA** — widget ve admin ekranı için SSR'a da SEO'ya da gerek yok;
+  Next.js fazlalık olurdu.
+- **Go, standart kütüphane `net/http`** — Go'nun kendi router'ı yeterli; goroutine modeli
+  uzun süre açık kalan SSE (streaming) bağlantılarına çok uygun. Backend bağımlılıkları
+  yalnızca pgx, goose, testify.
+- **Her şey Postgres'te** — lead'ler, konuşmalar, bilgi bankası tek yerde; migration'lar
+  binary'ye gömülü, açılışta kendiliğinden uygulanıyor.
+- **Değiştirilebilir LLM** — tek arayüz; arkasında konfigürasyona göre OpenAI uyumlu bir
+  adaptör (retry destekli) ya da anahtarsız mock.
+- **Karar sunucuda, öneri modelde.** Güvenilir olması gereken her şey — botun "yeterince
+  öğrendim" demesi, lead'in oluşturulup oluşturulamayacağı, mükerrer kayıt kontrolü, uydurma
+  fiyat iddialarının engellenmesi — modelin insafına bırakılmamış, düz Go kodu.
 
 ### Neden Vercel (tek Go container'ı)
 
-Uygulamanın tamamı, derlenmiş React'i gömen ve `/api` + statik dosyaları tek origin'den (CORS
-yok) sunan tek bir Go binary'sidir. `Dockerfile.vercel` ile container olarak dağıtılır:
-frontend ve backend tek platformda, tek pipeline'da; git-push ile deploy, PR başına önizleme
-URL'i, ortam başına secret yönetimi.
+Uygulamanın tamamı, derlenmiş React'i içine gömüp API'yi ve statik dosyaları tek origin'den
+sunan (CORS derdi yok) tek bir Go binary'si. `Dockerfile.vercel` ile container olarak deploy
+ediliyor: git push ile yayın, her PR'a önizleme URL'i, Marketplace üzerinden Neon Postgres.
+Aktif-CPU fiyatlandırması çoğu zaman boşta duran bir widget'a iyi oturuyor; aynı Dockerfile
+Render'da, Fly'da veya lokalde `docker run` ile de çalıştığı için platforma bağımlılık yok.
+Bilinen ödünler: Hobby katmanında soğuk başlangıç (statik Go binary ile saniyeler; `/api/health`
+ping'i de yardımcı) ve SSE süresinin fonksiyon sınırına sayılması (sorun değil — her akış tek
+sohbet turu).
 
-- **Maliyet trafiğe uyar.** Aktif-CPU fiyatlandırması duvar süresini değil çalışmayı
-  faturalandırır; iletişim widget'ı çoğunlukla boştadır.
-- **Kilitlenme yok.** Aynı Dockerfile Render'da, Fly'da veya lokalde `docker run` ile çalışır.
-- **Neon, Vercel Marketplace üzerinden entegre olur**; veritabanı dallanması önizleme
-  deploy'larıyla eşleşir.
-- **Kabul edilen ödünler:** SSE süresi fonksiyon süre sınırına sayılır (sorun değil; her akış
-  tek sohbet turudur); Hobby katmanı boşta kaldıktan sonra soğuk başlar (statik Go binary
-  bunu saniyelere indirir, `/api/health` pinger'ı hafifletir); container'lar tasarım gereği
-  durumsuzdur, tüm durum Postgres'tedir.
+## Neler bitti, neler süre dışında kaldı, sırada ne var
 
-## 6 saatte yapamadıklarım, daha fazla zamanla eklerdim
+**6 saatlik sürede tamamlananlar:** sohbetten lead'e uçtan uca akış (ziyaretçi bilgilerinin
+toplanması, açık onaylı e-posta adımı, mükerrer kaydı önleyen lead oluşturma, deterministik
+puanlama), her lead için LLM'in yazdığı özet + önerilen yanıt, admin ekranı (arama, filtreler,
+sıralama, konuşma dökümü, durum akışı), Türkçe + İngilizce, anahtarsız mock ve güvenlik
+önlemleri (zorunlu admin token, rate limiting, konuşma sınırları, hash'lenmiş IP'ler,
+distroless imaj).
 
-Tamamlanan ve doğrulanan: sohbetten talebe uçtan uca hat (slot yakalama, açık onaylı e-posta
-kapısı, 7 günlük dedup'lı tek-transaction finalize, deterministik puanlama), commit sonrası
-LLM zenginleştirme (bilet başına satışçıya dönük özet + önerilen yanıt; hata durumunda
-`needs_review` olarak düşer), admin roster'ı (arama, filtreler, sıralama, konuşma dökümü
-modallı detay çekmecesi, durum akışı), EN/TR desteği, anahtarsız mock, güvenlik
-sıkılaştırması (zorunlu admin token, sabit-zamanlı doğrulama, güvenilir-proxy'ye duyarlı rate
-limiting, konuşma sınırları, güvenlik başlıkları, nonroot distroless imaj).
+**Bilerek 6 saatin dışında bırakılıp sonradan teslim edilenler** (sınır commit geçmişinde
+görülebilir): yukarıdaki Vercel dağıtımı; yazım hatalarını ve farklı ifadeleri de yakalayan,
+etiketli bir test setiyle ayarlanmış tam metin bilgi bankası araması; geri dönen ziyaretçiyi
+tanıma ("açık talepleriniz şunlar"); admin ekstraları (sunucu tarafı filtreler, istatistik
+funnel'ı, kişi geçmişi, `/api/docs` adresinde OpenAPI dokümantasyonu); daha derin testler
+(frontend birim testleri, gerçek Postgres'e karşı Go entegrasyon paketi, Playwright E2E).
 
-Bilinçli olarak 6 saatlik sürenin dışında bırakılanlar — ve sonrasında saat dışı yol haritası
-aşamasında teslim edilenler (sınır commit geçmişinde görünür):
-
-- **Vercel dağıtımı** — yukarıdaki adreste canlı (Dockerfile container'ı + Vercel
-  Marketplace üzerinden Neon).
-- **Tam metin KB araması** — `docs/kb` içeriğinden 50 parça üzerinde dile duyarlı
-  `tsvector`, rank eşiğiyle abstention, `pg_trgm` paraphrase/yazım hatası yedeği;
-  eşik etiketli bir yanıtla/çekimser-kal setiyle sabitlendi.
-- **`get_my_tickets`** + geri dönen ziyaretçi karşılaması (yalnızca kaba durum; kimlik
-  sunucu tarafında çözülür, geri dönen ziyaretçi için önceden doldurulur).
-- **Admin ekstraları** — sunucu tarafı intent/durum/arama filtreleri, `/api/admin/stats`
-  funnel'ı, kişi geçmişi; **funnel olayları**; yedek formda **Idempotency-Key**;
-  `/api/docs` adresinde **OpenAPI dokümanı**.
-- **Test derinliği** — Vitest+RTL birim testleri, geçici Postgres'e karşı Go entegrasyon
-  paketi (finalize yarışı, e-posta çakışması, SSE, etiketli KB seti), Playwright E2E.
-
-Hâlâ açık olanlar, kabaca öncelik sırasıyla:
-
-- **E-posta magic-link doğrulaması**; bugün doğrulanmamış bir e-posta mevcut bir bilete
-  konuşma ekleyebiliyor, doğrulama bunu da güvenli kılar.
-- **pgvector hibrit RAG**, KB birkaç yüz dokümanı aştığında veya abstention loglarında
-  paraphrase kaçakları görüldüğünde; sonrasında embedding tabanlı dedup.
-- **Turnstile** (CAPTCHA) bir sonraki anti-abuse basamağı; ayrıca IP hash'leri için HMAC ve
-  üretimde zorunlu Secure çerez bayrağı.
+**Hâlâ açık olanlar, öncelik sırasıyla:** e-posta magic-link doğrulaması (bugün doğrulanmamış
+bir e-posta mevcut bir talebe konuşma ekleyebiliyor — doğrulama bunu güvenli kılar); bilgi
+bankası tam metin aramayı aştığında vektör aramalı RAG; bir sonraki anti-spam basamağı olarak
+CAPTCHA (Turnstile).
 
 ## PRD'nin açık bıraktığı soruları nasıl yorumladım
 
-**Bot neyi, hangi sırayla soracak; ne zaman "yeter" diyecek?**
-Önce ziyaretçinin sorusunu yanıtlar, sonra tur başına en fazla bir soru sorar ve yalnızca boş
-slotlar için: ulaşma nedeni ("problem"), şirket, şirket büyüklüğü, zamanlama, isim. Intent
-(pricing / demo / integration / support / partnership / other) çıkarımla bulunur, asla
-sorulmaz. E-posta tek zorunlu alandır ve kapıda değil taahhüt anında istenir; en fazla 3
-yanıtlanmış sorudan sonra bot devam etmeden önce e-postayı istemek zorundadır (anonim LLM
-harcamasını sınırlar). "Yeter" modelin hissi değil deterministik bir Go kuralıdır: intent +
-(problem veya bir niteleyici veya açık bir ret) + en az bir tur. Sert duraklar: "gönder
-yeter", 12 ziyaretçi turu veya iki kez reddedilen slot. Göndermeden önce bot özetler ve
-eklemek istediği bir şey olup olmadığını sorar; e-posta vermek onay sayılmaz.
+**Bot neyi soruyor, ne zaman duruyor?**
+Önce ziyaretçinin sorusunu yanıtlıyor; sonra tur başına en fazla bir soru soruyor, yalnızca
+henüz bilmediklerini: neden yazdığı, şirketi, şirket büyüklüğü, zamanlama, isim. Niyet
+(fiyat / demo / entegrasyon / destek / …) konuşmadan çıkarılıyor, asla sorulmuyor. Tek zorunlu
+alan e-posta; kapıda değil, ziyaretçinin gerçekten ilgilendiği anlaşıldığında isteniyor —
+yine de 3 yanıtlanmış sorudan sonra bot devam etmeden önce e-postayı istiyor ki anonim
+ziyaretçiler LLM maliyetini şişiremesin. **"Artık göndermeye yeter" kararı modelin hissiyatı
+değil, sunucudaki sabit bir kural:** bot niyeti ve buna ek olarak ziyaretçinin derdini, bir
+niteleyici bilgiyi ya da açık bir "söylemek istemiyorum"u öğrendiğinde lead oluşturulabiliyor.
+Kesin duraklar: "gönder yeter", 12 ziyaretçi turu, aynı sorunun iki kez geri çevrilmesi.
+Göndermeden önce bot özet geçip eklemek istediği bir şey olup olmadığını soruyor.
 
 **Botun tonu ve kişiliği?**
-Bot "Nex": sıcak, yetkin, öz; asla ısrarcı değil; konuşma başına en fazla bir emoji. Önce
-yanıtlar, sonra sorar. Ürün bilgisi uydurmaz: her fiyat/ürün iddiası KB aramasından gelmek
-zorundadır ve temelsiz fiyat iddialarını engelleyen deterministik bir regex denetimiyle
-desteklenir. İngilizce ve Türkçe konuşur (widget otomatik algılar, ziyaretçi değiştirebilir).
+Botun adı "Nex": samimi, işini bilen, kısa konuşan, asla ısrarcı olmayan; konuşma başına en
+fazla bir emoji. Ürün bilgisi uydurmuyor — her fiyat veya ürün iddiası bilgi bankası
+aramasından gelmek zorunda; gelmemişse deterministik bir regex denetimi fiyat iddiasını
+engelliyor. Türkçe ve İngilizce (widget dili otomatik algılıyor, elle değiştirilebiliyor).
 
-**Satış ekibi iyi lead'i kötüsünden nasıl ayırt edecek?**
-Go'da deterministik bir puan; gerekçeleriyle birlikte admin çekmecesinde görünür:
-ulaşılabilirlik 30 (iş e-postası ücretsiz e-postadan iyidir; tek kullanımlık alanlar junk),
-intent 25, ICP uyumu 20 (şirket, büyüklük, e-ticaret; bilinmeyen sıfırdır, asla tahmin
-edilmez), aciliyet 15, doluluk 10. Seviyeler: Hot ≥ 70, Warm ≥ 45, altı Cold; spam'i silmeyip
-gizleyen bir Junk kuralı vardır.
+**Satış ekibi iyi lead'i kötüsünden nasıl ayıracak?**
+Go'da hesaplanan deterministik bir puan; gerekçeleriyle birlikte admin detay panelinde
+görünüyor: ulaşılabilirlik 30 puan (iş e-postası ücretsiz e-postadan değerli; tek kullanımlık
+adresler çöp sayılır), niyet 25, şirket uyumu 20 (bilinmeyen sıfır alır, asla tahmin edilmez),
+aciliyet 15, doluluk 10. Hot ≥ 70, Warm ≥ 45, gerisi Cold; bariz spam silinmek yerine Junk
+olarak işaretlenip gizleniyor.
 
-**Admin görünümünde ne gösterilmeli?**
-Ekibin gerçek sorusu "bugün kim, neden ulaştı" olduğundan varsayılan görünüm günün talepleri
-(Europe/Istanbul), puana göre sıralı; seviye rozetleri, intent etiketleri ve tek satırlık
-özetle. İstatistik kutuları (toplam / Hot / Warm / Cold), serbest metin arama, seviye, intent
-ve durum filtreleri, sıralanabilir sütunlar; detay çekmecesinde "neden", puan dökümü, tam
-konuşma dökümü ve durum akışı (yeni → incelemede → kapandı). Junk varsayılan olarak gizlidir.
-Tablo telefonlarda karta dönüşür.
+**Admin ekranında ne olmalı?**
+Ekibin asıl sorusu "bugün kim, neden yazdı" olduğu için varsayılan görünüm bu: günün talepleri
+(Europe/Istanbul saatiyle), puana göre sıralı; seviye rozetleri, niyet etiketleri, tek
+satırlık özet. İstatistik kutuları, arama, filtreler, sıralanabilir sütunlar; detay panelinde
+puanın dökümü, konuşmanın tamamı ve durum akışı (yeni → incelemede → kapandı). Junk varsayılan
+olarak gizli; tablo telefonda karta dönüşüyor.
 
 **Spam, boş talepler, bot trafiği?**
-Önce en ucuz savunmalar ve hiçbiri gerçek bir ziyaretçiyi tamamen engellemez: IP başına rate
-limiting (spoof'a dayanıklı: X-Forwarded-For yalnızca tanımlı güvenilir proxy arkasında
-dikkate alınır), 4 KB mesaj sınırı, e-posta öncesi soru sınırı, 40 turluk konuşma sınırı,
-e-posta slotunda tek kullanımlık alan ve honeypot kontrolleri, finalize'da talebi silmek
-yerine Junk olarak etiketleyen spam puanı. IP'ler hash'lenerek saklanır. Destek talebi hiçbir
-zaman satış bileti oluşturmaz: bot destek kanalını paylaşır, roster temiz kalır.
+Önce en ucuz savunmalar — hiçbiri gerçek bir ziyaretçinin önünü kesmiyor: spoof'a dayanıklı IP
+başına rate limiting, 4 KB mesaj sınırı, e-posta öncesi soru sınırı, 40 turluk konuşma sınırı,
+e-posta adımında tek kullanımlık alan adı ve honeypot kontrolleri, lead'i silmek yerine Junk
+olarak işaretleyen bir spam puanı. IP'ler hash'lenerek saklanıyor. Destek talebi hiçbir zaman
+satış kaydı oluşturmuyor — bot destek kanalını paylaşıyor, liste temiz kalıyor.
 
-**Ziyaretçi bir soruyu yanıtlamak istemezse?**
-E-posta dışındaki her slot reddedilebilir: bot "hiç sorun değil" der, reddi kaydeder, bir daha
-sormaz; puanlayıcı yalnızca daha az sinyal alır. E-postayı reddetmek hiçbir zaman bilet
-oluşturmaz; bot soruları yanıtlamaya devam eder ve düşüş bir funnel olayı olarak kaydedilir.
-Düz e-posta + mesaj formu yalnızca LLM veya akış hatasında görünür; kesinti bir lead
-kaybettirmez.
+**Ziyaretçi yanıt vermek istemezse?**
+E-posta dışındaki her soru geri çevrilebilir: bot "hiç sorun değil" deyip bir daha sormuyor;
+puanlama yalnızca daha az sinyalle çalışıyor. E-postayı geri çevirmek hiçbir zaman kayıt
+oluşturmuyor — bot yanıtlamaya devam ediyor, vazgeçme anı loglanıyor. Düz e-posta + mesaj
+formu yalnızca LLM veya akış çöktüğünde görünüyor; bir kesinti hiçbir lead'i kaybettirmiyor.
 
 ## Süre kaydı
 
-_**Toplam süre:** X sa Y dk — teslimden önce doldurun (6 saat kesin sınır; belirtilen süreden
-sonraki commit'ler değerlendirme kapsamı dışındadır)._
+_**Toplam:** X sa Y dk — teslimden önce doldurun (6 saat kesin sınır; belirtilen süreden
+sonraki commit'ler değerlendirme dışıdır)._
