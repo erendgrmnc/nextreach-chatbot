@@ -115,6 +115,11 @@ func (p *OpenAIProvider) Chat(ctx context.Context, request Request) (Response, e
 	for attempt := 0; attempt <= maxTransientRetries; attempt++ {
 		if attempt > 0 {
 			delay := max(p.retryBackoff<<(attempt-1), serverWait)
+			// Sleeping past the turn deadline would surface a useless
+			// "context deadline exceeded" - fail fast with the real error.
+			if deadline, hasDeadline := ctx.Deadline(); hasDeadline && time.Until(deadline) < delay {
+				return Response{}, lastErr
+			}
 			select {
 			case <-ctx.Done():
 				return Response{}, ctx.Err()
@@ -163,7 +168,11 @@ func (p *OpenAIProvider) roundTrip(ctx context.Context, body []byte) (response R
 		return Response{}, retryAfter, transientStatus, fmt.Errorf("decoding LLM response (status %d): %w", httpResponse.StatusCode, err)
 	}
 	if parsed.Error != nil {
-		return Response{}, retryAfter, transientStatus, fmt.Errorf("LLM API error (status %d): %s", httpResponse.StatusCode, parsed.Error.Message)
+		// A hallucinated tool name fails Groq's request validation with a
+		// 400; a re-roll usually produces a valid call, so retry it.
+		hallucinatedTool := httpResponse.StatusCode == http.StatusBadRequest &&
+			strings.Contains(strings.ToLower(parsed.Error.Message), "tool call validation failed")
+		return Response{}, retryAfter, transientStatus || hallucinatedTool, fmt.Errorf("LLM API error (status %d): %s", httpResponse.StatusCode, parsed.Error.Message)
 	}
 	if len(parsed.Choices) == 0 {
 		return Response{}, retryAfter, transientStatus, fmt.Errorf("LLM API returned no choices (status %d)", httpResponse.StatusCode)

@@ -73,6 +73,50 @@ func TestChat_RetriesRateLimitThenSucceeds(t *testing.T) {
 	assert.Equal(t, int32(2), calls.Load())
 }
 
+// gpt-oss occasionally hallucinates a tool name; Groq rejects it with a 400
+// before we ever see the call. A re-roll usually fixes it, so this specific
+// 400 must be retried instead of failing the turn.
+func TestChat_RetriesHallucinatedToolValidation(t *testing.T) {
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if calls.Add(1) == 1 {
+			w.WriteHeader(http.StatusBadRequest)
+			w.Write([]byte(`{"error":{"message":"Tool call validation failed: attempted to call tool 'search.run' which was not in request.tools"}}`))
+			return
+		}
+		w.Write([]byte(stubChatCompletion))
+	}))
+	defer server.Close()
+
+	response, err := newStubProvider(server.URL).Chat(context.Background(), Request{})
+
+	require.NoError(t, err)
+	assert.Equal(t, "hello", response.Content)
+	assert.Equal(t, int32(2), calls.Load())
+}
+
+// A Retry-After longer than the remaining turn budget must fail fast with the
+// real error - sleeping into the deadline reports a useless "context
+// deadline exceeded" and wastes the visitor's time.
+func TestChat_FailsFastWhenRetryAfterExceedsDeadline(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Retry-After", "3600")
+		w.WriteHeader(http.StatusTooManyRequests)
+		w.Write([]byte(`{"error":{"message":"rate limit reached, try again in 60m"}}`))
+	}))
+	defer server.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	started := time.Now()
+	_, err := newStubProvider(server.URL).Chat(ctx, Request{})
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "rate limit reached", "the real cause must survive, not ctx.Err()")
+	assert.Less(t, time.Since(started), 2*time.Second, "must not sleep toward the deadline")
+}
+
 func TestChat_DoesNotRetryClientErrors(t *testing.T) {
 	var calls atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
