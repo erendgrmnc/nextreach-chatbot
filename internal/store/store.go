@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -132,15 +133,21 @@ func (s *Store) ActiveConversation(ctx context.Context, sessionID string) (Conve
 }
 
 // shouldResume decides whether a rehydrating widget picks an active thread
-// back up. Support conversations are settled once answered — they never file
-// a ticket (plan §5), so there is no capture progress worth recovering; a
-// locked-down off-topic thread holds no lead either; and a thread idle past
-// the timeout reads as a new visit.
-func shouldResume(conversation Conversation, lastActivity, now time.Time) bool {
-	if conversation.State.Intent == string(lead.IntentSupport) {
+// back up. Threads with nothing worth recovering restart fresh: answered
+// support questions (they never file a ticket, plan §5), locked-down
+// off-topic threads, conversations the visitor said goodbye to, used threads
+// that captured no lead progress, and anything idle past the timeout.
+func shouldResume(conversation Conversation, createdAt, lastActivity, now time.Time) bool {
+	state := conversation.State
+	if state.Intent == string(lead.IntentSupport) {
 		return false
 	}
-	if conversation.State.OffTopicLockdown() {
+	if state.OffTopicLockdown() || state.Concluded {
+		return false
+	}
+	// lastActivity beyond createdAt means messages exist; a fresh empty
+	// conversation must resume or every refresh would churn a new row.
+	if lastActivity.After(createdAt) && !state.HasCapture() {
 		return false
 	}
 	return now.Sub(lastActivity) <= conversationIdleTimeout
@@ -153,6 +160,7 @@ func shouldResume(conversation Conversation, lastActivity, now time.Time) bool {
 func (s *Store) ResumableConversation(ctx context.Context, sessionID string) (Conversation, error) {
 	row := s.pool.QueryRow(ctx,
 		`SELECT c.id, c.session_id, c.entity_id, c.contact_request_id, c.status, c.state,
+		        c.created_at,
 		        GREATEST(c.created_at, COALESCE(
 		            (SELECT max(m.created_at) FROM messages m WHERE m.conversation_id = c.id),
 		            c.created_at))
@@ -162,9 +170,9 @@ func (s *Store) ResumableConversation(ctx context.Context, sessionID string) (Co
 
 	var conversation Conversation
 	var stateJSON []byte
-	var lastActivity time.Time
+	var createdAt, lastActivity time.Time
 	err := row.Scan(&conversation.ID, &conversation.SessionID, &conversation.EntityID,
-		&conversation.ContactRequestID, &conversation.Status, &stateJSON, &lastActivity)
+		&conversation.ContactRequestID, &conversation.Status, &stateJSON, &createdAt, &lastActivity)
 	if err == pgx.ErrNoRows {
 		return s.newConversation(ctx, sessionID)
 	}
@@ -177,7 +185,7 @@ func (s *Store) ResumableConversation(ctx context.Context, sessionID string) (Co
 		}
 	}
 
-	if shouldResume(conversation, lastActivity, time.Now()) {
+	if shouldResume(conversation, createdAt, lastActivity, time.Now()) {
 		return conversation, nil
 	}
 	if _, err := s.pool.Exec(ctx,
@@ -223,6 +231,69 @@ func (s *Store) scanConversation(row pgx.Row) (Conversation, error) {
 		}
 	}
 	return conversation, nil
+}
+
+// CoarseTicket is the visitor-facing view of a previous request: coarse
+// status only - never summaries or transcripts, because the email that
+// identified the visitor is unverified (plan §8).
+type CoarseTicket struct {
+	Intent      string    `json:"intent"`
+	Status      string    `json:"status"`
+	SubmittedAt time.Time `json:"submitted_at"`
+}
+
+// coarseTicketLimit bounds how much history a status question surfaces.
+const coarseTicketLimit = 5
+
+// CoarseTicketsForEntity lists an entity's most recent requests for the
+// get_my_tickets tool. The entity id is always resolved server-side.
+func (s *Store) CoarseTicketsForEntity(ctx context.Context, entityID string) ([]CoarseTicket, error) {
+	rows, err := s.pool.Query(ctx,
+		`SELECT intent, status, created_at FROM contact_requests
+		  WHERE entity_id = $1 ORDER BY created_at DESC LIMIT $2`, entityID, coarseTicketLimit)
+	if err != nil {
+		return nil, fmt.Errorf("listing coarse tickets: %w", err)
+	}
+	defer rows.Close()
+
+	tickets := []CoarseTicket{}
+	for rows.Next() {
+		var ticket CoarseTicket
+		if err := rows.Scan(&ticket.Intent, &ticket.Status, &ticket.SubmittedAt); err != nil {
+			return nil, fmt.Errorf("scanning coarse ticket: %w", err)
+		}
+		tickets = append(tickets, ticket)
+	}
+	return tickets, rows.Err()
+}
+
+// EntityIDByEmail resolves an entity by email, reporting whether one exists.
+func (s *Store) EntityIDByEmail(ctx context.Context, email string) (string, bool, error) {
+	var entityID string
+	err := s.pool.QueryRow(ctx,
+		`SELECT id FROM entities WHERE email = lower($1)`, strings.TrimSpace(email)).Scan(&entityID)
+	if err == pgx.ErrNoRows {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, fmt.Errorf("resolving entity by email: %w", err)
+	}
+	return entityID, true, nil
+}
+
+// EntityIDForSession returns the session's bound entity, if identity was
+// established in an earlier conversation (same-browser recovery, plan §5.1).
+func (s *Store) EntityIDForSession(ctx context.Context, sessionID string) (string, bool, error) {
+	var entityID *string
+	err := s.pool.QueryRow(ctx,
+		`SELECT entity_id FROM sessions WHERE id = $1`, sessionID).Scan(&entityID)
+	if err != nil {
+		return "", false, fmt.Errorf("resolving session entity: %w", err)
+	}
+	if entityID == nil {
+		return "", false, nil
+	}
+	return *entityID, true, nil
 }
 
 // SaveState persists the slot state after a merge (server-authoritative).

@@ -133,7 +133,10 @@ type turnContext struct {
 	offTopic bool
 	// slotsApplied is set when any update_lead merge landed a value this turn.
 	slotsApplied bool
-	ticketID     string
+	// lookupUsed is set when get_my_tickets ran - a status check is
+	// engagement, not an off-topic turn.
+	lookupUsed bool
+	ticketID   string
 }
 
 // turnWasOffTopic combines the model's flag with a deterministic fallback:
@@ -143,7 +146,8 @@ func turnWasOffTopic(turn *turnContext, userText string) bool {
 	if turn.offTopic {
 		return true
 	}
-	return !turn.slotsApplied && !turn.kbUsed && turn.ticketID == "" && !lead.MentionsProduct(userText)
+	return !turn.slotsApplied && !turn.kbUsed && !turn.lookupUsed &&
+		turn.ticketID == "" && !lead.MentionsProduct(userText)
 }
 
 func (o *Orchestrator) runToolLoop(ctx context.Context, turn *turnContext, history []llm.Message, emit Emitter) error {
@@ -222,6 +226,8 @@ func (o *Orchestrator) executeTool(ctx context.Context, turn *turnContext, call 
 		return o.executeUpdateLead(turn, call.Args)
 	case "search_kb":
 		return o.executeSearchKB(ctx, turn, call.Args)
+	case "get_my_tickets":
+		return o.executeGetMyTickets(ctx, turn)
 	case "finalize_lead":
 		return o.executeFinalize(ctx, turn)
 	default:
@@ -273,6 +279,46 @@ func (o *Orchestrator) executeSearchKB(ctx context.Context, turn *turnContext, a
 	result := map[string]any{"found": found, "content": content}
 	encoded, _ := json.Marshal(result)
 	return string(encoded)
+}
+
+// executeGetMyTickets answers "any update on my request?" with coarse status
+// only. Identity is resolved server-side - the bound conversation or session
+// entity first, then the email captured this conversation - never from a tool
+// parameter, so cross-entity probing is structurally impossible (plan §5.3).
+func (o *Orchestrator) executeGetMyTickets(ctx context.Context, turn *turnContext) string {
+	turn.lookupUsed = true
+
+	entityID, identified := o.resolveVisitorEntity(ctx, turn)
+	if !identified {
+		encoded, _ := json.Marshal(map[string]any{
+			"identified": false,
+			"hint":       "ask which work email they used for the request, record it via update_lead, then call get_my_tickets again",
+		})
+		return string(encoded)
+	}
+
+	tickets, err := o.store.CoarseTicketsForEntity(ctx, entityID)
+	if err != nil {
+		o.logger.Error("coarse ticket lookup failed", "error", err)
+		return toolError("lookup failed")
+	}
+	encoded, _ := json.Marshal(map[string]any{"identified": true, "tickets": tickets})
+	return string(encoded)
+}
+
+func (o *Orchestrator) resolveVisitorEntity(ctx context.Context, turn *turnContext) (string, bool) {
+	if turn.conversation.EntityID != nil {
+		return *turn.conversation.EntityID, true
+	}
+	if entityID, bound, err := o.store.EntityIDForSession(ctx, turn.conversation.SessionID); err == nil && bound {
+		return entityID, true
+	}
+	if lead.ValidEmail(turn.state.Email) {
+		if entityID, exists, err := o.store.EntityIDByEmail(ctx, turn.state.Email); err == nil && exists {
+			return entityID, true
+		}
+	}
+	return "", false
 }
 
 // executeFinalize is where Go authority gates the LLM's finalize request:

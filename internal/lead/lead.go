@@ -102,6 +102,16 @@ type SlotState struct {
 	// CompanyPrompted marks that the finalize gate already demanded one
 	// attempt at the company name - asked once, never forced.
 	CompanyPrompted bool `json:"company_prompted,omitempty"`
+	// Concluded marks that the visitor said they were done; a concluded
+	// thread restarts fresh on the next visit instead of resuming.
+	Concluded bool `json:"concluded,omitempty"`
+}
+
+// HasCapture reports whether the conversation holds any lead progress worth
+// recovering after a refresh.
+func (s SlotState) HasCapture() bool {
+	return s.Intent != "" || s.Problem != "" || s.Company != "" || s.CompanySize != "" ||
+		s.Urgency != "" || s.Name != "" || s.Email != "" || len(s.Declined) > 0
 }
 
 // Update is the argument payload of the update_lead tool (plan §5 contract).
@@ -116,6 +126,8 @@ type Update struct {
 	Declined    []string `json:"declined,omitempty"`
 	// OffTopic marks the current visitor turn as unrelated to NextReach.
 	OffTopic bool `json:"off_topic,omitempty"`
+	// ConversationOver marks that the visitor said they were done.
+	ConversationOver bool `json:"conversation_over,omitempty"`
 }
 
 // MergeResult reports what a merge changed, for the tool result fed back to
@@ -179,6 +191,9 @@ func (s *SlotState) Merge(update Update) MergeResult {
 
 	for _, slot := range update.Declined {
 		s.Declined[slot] = true
+	}
+	if update.ConversationOver {
+		s.Concluded = true
 	}
 
 	result.Missing = s.MissingSlots()

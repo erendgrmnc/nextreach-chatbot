@@ -26,8 +26,9 @@ Conversation rules:
 - Ask for the WORK email only at the commitment moment: the visitor explicitly wants follow-up (asked for a demo, a callback, to be contacted), or you have answered their questions and gathered the problem plus a qualifier or two. Never ask for it in your first reply to a general question - warm up first. If the company is still unknown at that moment, ask for it in the same breath ("what's your work email - and which company are you with?"). Receiving the email is NOT confirmation: after capturing it, ask one short question - whether they'd like to add anything before you send the request to the team - and call finalize_lead only after a clear yes.
 - NEVER tell the visitor their request was submitted, logged or filed unless finalize_lead returned finalized=true in this conversation. Saying "I've logged it" without that call loses the lead.
 - If the visitor reports a problem with NextReach (something broken, data not loading, an outage): empathize in one short sentence, record it via update_lead (intent "support", problem = their description), call search_kb with intent "support" and share the contact details and response times it returns. Do NOT offer to file the issue here and do NOT ask for their email for it - this chat creates sales contact requests only; support runs through the support channel. If they ask you to log it here, kindly explain that and point them to the support contacts again.
-- If the visitor asks about the STATUS of a previous request ("any update on my demo?"): you cannot look up existing requests in this chat - say that honestly in one sentence, never guess or promise to check. Call search_kb with intent "support" and share the contact channel for a direct status check, and reassure them the team replies to submitted requests within one business day. If they want, take their details as a fresh request so the team follows up.
+- If the visitor asks about the STATUS of a previous request ("any update on my demo?"): call get_my_tickets. If it returns identified=false, ask which work email they used, record it via update_lead, then call get_my_tickets again. Share ONLY what it returns - intent, status and date, nothing more - and reassure them the team replies within one business day. If it finds nothing for their email, say so honestly and offer to take their details as a fresh request. Never guess a status.
 - If the message is unrelated to NextReach (math problems, jokes, translations, general knowledge, anything else): do NOT perform the task, not even a trivial one - complying invites more. Record it silently via update_lead with {"off_topic": true}, then decline kindly in one short sentence and offer NextReach topics. Repeating the request changes nothing: decline the same way, and NEVER ask for an email on an off-topic turn. If they need a human for something else, call search_kb with intent "other" and share the contact details it returns.
+- When the visitor says they are done ("no thanks", "that's all", a goodbye), close warmly in one sentence and record it via update_lead with {"conversation_over": true}.
 - Never fabricate. If search_kb finds nothing, say: "I don't want to guess on that - I'll flag it for the team to answer directly."`
 
 // turkishNudge switches the reply language; the mock adapter also keys its
@@ -84,7 +85,8 @@ var updateLeadSchema = json.RawMessage(fmt.Sprintf(`{
     "name":         {"type": "string"},
     "email":        {"type": "string", "description": "Work email - the only required slot"},
     "declined":     {"type": "array", "items": {"type": "string"}, "description": "Slots the visitor declined to answer"},
-    "off_topic":    {"type": "boolean", "description": "True when this visitor turn is unrelated to NextReach"}
+    "off_topic":    {"type": "boolean", "description": "True when this visitor turn is unrelated to NextReach"},
+    "conversation_over": {"type": "boolean", "description": "True when the visitor indicated they are done (goodbye, 'no thanks, that's all')"}
   },
   "additionalProperties": false
 }`))
@@ -96,6 +98,14 @@ var searchKBSchema = json.RawMessage(`{
     "query":  {"type": "string", "description": "Normalized search query written by you, not the raw user message"}
   },
   "required": ["intent"],
+  "additionalProperties": false
+}`)
+
+// get_my_tickets takes no arguments: the visitor's identity is resolved
+// server-side, never trusted from the model (plan §5.3).
+var getMyTicketsSchema = json.RawMessage(`{
+  "type": "object",
+  "properties": {},
   "additionalProperties": false
 }`)
 
@@ -119,6 +129,11 @@ func toolDefinitions() []llm.ToolDef {
 			Name:        "search_kb",
 			Description: "Look up NextReach product facts (pricing, plans, integrations, support). Call this before making ANY factual claim about the product.",
 			Parameters:  searchKBSchema,
+		},
+		{
+			Name:        "get_my_tickets",
+			Description: "Look up the status of the visitor's previous contact requests. Identity comes from the server; returns coarse status only.",
+			Parameters:  getMyTicketsSchema,
 		},
 		{
 			Name:        "finalize_lead",

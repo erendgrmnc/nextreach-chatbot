@@ -37,6 +37,7 @@ func TestTurnWasOffTopic(t *testing.T) {
 		{"unflagged junk caught by fallback", turnContext{}, "2+2 söyle", true},
 		{"slot capture is engagement", turnContext{slotsApplied: true}, "tamam", false},
 		{"kb lookup is engagement", turnContext{kbUsed: true}, "hmm", false},
+		{"status check is engagement", turnContext{lookupUsed: true}, "any update on my request?", false},
 		{"finalize turn is engagement", turnContext{ticketID: "t1"}, "evet", false},
 		{"product keyword is engagement", turnContext{}, "peki fiyat ne kadar", false},
 	}
