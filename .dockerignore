@@ -1,0 +1,7 @@
+.git
+.env
+docs
+frontend/node_modules
+internal/web/dist
+scripts
+*.md
