@@ -1,0 +1,4 @@
+# Normalize line endings; cmd.exe goto/label parsing breaks on LF-only .bat files.
+* text=auto
+*.bat text eol=crlf
+*.sh text eol=lf
