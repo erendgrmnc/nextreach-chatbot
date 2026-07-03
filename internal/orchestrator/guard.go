@@ -50,6 +50,22 @@ func offTopicReplyFor(language string) string {
 	return offTopicReplyEnglish
 }
 
+// Clarify replies replace an EMPTY model reply. The abstain wording would be
+// wrong there: nothing was looked up and nothing needs flagging - the model
+// simply produced no text, so ask the visitor to steer.
+const (
+	clarifyReplyEnglish = "Sorry, I lost my train of thought there. Could you tell me a bit more about what you're looking for? I can help with pricing, integrations, demos or the status of a request."
+	clarifyReplyTurkish = "Kusura bakmayın, orada bir an duraksadım. Ne aradığınızı biraz daha anlatır mısınız? Fiyatlandırma, entegrasyonlar, demo veya bir talebin durumu konusunda yardımcı olabilirim."
+)
+
+// clarifyReplyFor picks the empty-reply recovery line in the visitor's language.
+func clarifyReplyFor(language string) string {
+	if language == lead.LanguageTurkish {
+		return clarifyReplyTurkish
+	}
+	return clarifyReplyEnglish
+}
+
 // priceClaimPattern matches money amounts, currency-coded numbers, per-period
 // prices and percentages - the claims that must come from the KB, never from
 // the model's memory.

@@ -430,7 +430,7 @@ func (o *Orchestrator) emitFinalText(ctx context.Context, turn *turnContext, tex
 		text = handoffReplyFor(turn.state.Language)
 	}
 	if text == "" {
-		text = handoffReplyFor(turn.state.Language)
+		text = clarifyReplyFor(turn.state.Language)
 	}
 
 	for _, chunk := range chunkText(text, textChunkRunes) {
