@@ -58,11 +58,11 @@ func (s *Server) Handler() http.Handler {
 	limitChat := func(handler http.HandlerFunc) http.Handler {
 		return chatLimiter.middleware(s.clientIP, handler)
 	}
-	// A separate limiter keeps admin brute-force attempts from competing
-	// with visitor traffic for the same quota.
+	// The admin limiter throttles failed auth attempts only (brute force),
+	// never an authenticated dashboard.
 	adminLimiter := newRateLimiter()
 	limitAdmin := func(handler http.HandlerFunc) http.Handler {
-		return adminLimiter.middleware(s.clientIP, s.requireAdmin(handler))
+		return s.requireAdmin(adminLimiter, handler)
 	}
 
 	mux.HandleFunc("GET /api/health", s.handleHealth)

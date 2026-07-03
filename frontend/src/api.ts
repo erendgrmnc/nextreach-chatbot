@@ -218,6 +218,7 @@ export interface AdminStats {
   today_total: number;
   tier_counts: Record<string, number>;
   funnel: Record<string, number>;
+  timezone: string;
 }
 
 export interface EntityHistory {

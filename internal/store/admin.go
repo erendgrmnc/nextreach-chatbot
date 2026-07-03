@@ -104,12 +104,18 @@ type AdminStats struct {
 	TodayTotal int            `json:"today_total"`
 	TierCounts map[string]int `json:"tier_counts"`
 	Funnel     map[string]int `json:"funnel"`
+	// Timezone defines "today" - the UI renders timestamps in it so the
+	// submitted column always agrees with the Today filter.
+	Timezone string `json:"timezone"`
 }
 
 // AdminStatsToday aggregates today's tickets by tier plus today's funnel
 // events, in the admin timezone.
 func (s *Store) AdminStatsToday(ctx context.Context, location *time.Location) (AdminStats, error) {
 	stats := AdminStats{TierCounts: map[string]int{}, Funnel: map[string]int{}}
+	if location != nil {
+		stats.Timezone = location.String()
+	}
 	startOfDay := startOfToday(location)
 
 	rows, err := s.pool.Query(ctx,

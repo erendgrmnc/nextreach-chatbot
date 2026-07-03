@@ -139,17 +139,26 @@ func (s *Server) clientIP(r *http.Request) string {
 	return host
 }
 
-func (s *Server) requireAdmin(next http.HandlerFunc) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
+// requireAdmin authenticates the bearer token. Only FAILED attempts count
+// against the limiter: brute force stays throttled while a legitimately
+// authenticated admin UI is never rate-limited out of its own dashboard.
+func (s *Server) requireAdmin(limiter *rateLimiter, next http.HandlerFunc) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		const bearerPrefix = "Bearer "
 		authorization := r.Header.Get("Authorization")
-		if len(authorization) <= len(bearerPrefix) || authorization[:len(bearerPrefix)] != bearerPrefix ||
-			!timingSafeEqual(authorization[len(bearerPrefix):], s.adminToken) {
+		authorized := len(authorization) > len(bearerPrefix) &&
+			authorization[:len(bearerPrefix)] == bearerPrefix &&
+			timingSafeEqual(authorization[len(bearerPrefix):], s.adminToken)
+		if !authorized {
+			if !limiter.allow(s.clientIP(r)) {
+				writeError(w, http.StatusTooManyRequests, "rate_limited", "too many requests, slow down")
+				return
+			}
 			writeError(w, http.StatusUnauthorized, "unauthorized", "missing or invalid bearer token")
 			return
 		}
 		next(w, r)
-	}
+	})
 }
 
 // timingSafeEqual compares hashes so the check is constant-time regardless

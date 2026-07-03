@@ -344,7 +344,7 @@ export function Admin() {
               visibleLeads.map((lead) => (
                 <tr key={lead.id} onClick={() => void openDetail(lead.id)}>
                   <td data-label={t("colSubmitted")} className="mono-cell">
-                    {formatTime(lead.submitted_at)}
+                    {formatTime(lead.submitted_at, stats?.timezone)}
                   </td>
                   <td data-label={t("colName")}>{lead.name || "—"}</td>
                   <td data-label={t("colCompany")}>{lead.company || "—"}</td>
@@ -445,7 +445,9 @@ export function Admin() {
                           className="history-row"
                           onClick={() => void openDetail(ticket.id)}
                         >
-                          <span className="mono-cell">{formatTime(ticket.submitted_at)}</span>
+                          <span className="mono-cell">
+                            {formatTime(ticket.submitted_at, stats?.timezone)}
+                          </span>
                           <span className="chip chip-intent">{ticket.intent}</span>
                           <span className={`status-pill status-${ticket.status}`}>
                             {t(statusKey(ticket.status))}
@@ -564,12 +566,15 @@ function statusKey(status: string): TranslationKey {
   return "status_new";
 }
 
-function formatTime(iso: string): string {
+// formatTime renders in the admin timezone (the one defining "Today"), so a
+// late-night ticket never reads as yesterday while sitting in the Today view.
+function formatTime(iso: string, timeZone?: string): string {
   return new Date(iso).toLocaleString([], {
     month: "short",
     day: "numeric",
     hour: "2-digit",
     minute: "2-digit",
+    ...(timeZone ? { timeZone } : {}),
   });
 }
 
