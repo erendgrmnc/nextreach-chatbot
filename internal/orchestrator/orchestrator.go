@@ -99,9 +99,14 @@ func (o *Orchestrator) HandleMessage(ctx context.Context, conversation store.Con
 	emailDeclinedBefore := state.Declined[lead.SlotEmail]
 	turn := &turnContext{conversation: conversation, state: &state}
 	// The widget's returning-visitor greeting is client-rendered; on the
-	// opening turn the model must be told what the visitor is replying to.
+	// opening turn the model must be told what the visitor is replying to,
+	// and the slots the server already knows must be pre-filled so an
+	// identified visitor is never asked for their own email again.
 	if state.VisitorTurns == 1 {
-		turn.returningOpenRequest = o.hasOpenRequest(ctx, turn)
+		if entityID, identified := o.resolveVisitorEntity(ctx, turn); identified {
+			turn.returningOpenRequest = o.entityHasOpenRequest(ctx, entityID)
+			o.hydrateStateFromEntity(ctx, &state, entityID)
+		}
 	}
 	if err := o.runToolLoop(ctx, turn, trimHistory(history), emit); err != nil {
 		return TurnResult{}, err
@@ -345,13 +350,9 @@ func (o *Orchestrator) executeGetMyTickets(ctx context.Context, turn *turnContex
 	return string(encoded)
 }
 
-// hasOpenRequest reports whether the identified visitor behind this
-// conversation has an unfinished request.
-func (o *Orchestrator) hasOpenRequest(ctx context.Context, turn *turnContext) bool {
-	entityID, identified := o.resolveVisitorEntity(ctx, turn)
-	if !identified {
-		return false
-	}
+// entityHasOpenRequest reports whether the identified visitor has an
+// unfinished request.
+func (o *Orchestrator) entityHasOpenRequest(ctx context.Context, entityID string) bool {
 	tickets, err := o.store.CoarseTicketsForEntity(ctx, entityID)
 	if err != nil {
 		o.logger.Error("open request lookup failed", "error", err)
@@ -363,6 +364,29 @@ func (o *Orchestrator) hasOpenRequest(ctx context.Context, turn *turnContext) bo
 		}
 	}
 	return false
+}
+
+// hydrateStateFromEntity pre-fills identity slots the server already knows,
+// so a returning visitor is never re-asked for them. Values captured in the
+// conversation always win over the stored ones.
+func (o *Orchestrator) hydrateStateFromEntity(ctx context.Context, state *lead.SlotState, entityID string) {
+	entity, err := o.store.EntityByID(ctx, entityID)
+	if err != nil {
+		o.logger.Error("entity hydration failed", "error", err)
+		return
+	}
+	if state.Email == "" {
+		state.Email = entity.Email
+	}
+	if state.Name == "" {
+		state.Name = entity.Name
+	}
+	if state.Company == "" {
+		state.Company = entity.Company
+	}
+	if state.CompanySize == "" {
+		state.CompanySize = entity.CompanySize
+	}
 }
 
 func (o *Orchestrator) resolveVisitorEntity(ctx context.Context, turn *turnContext) (string, bool) {

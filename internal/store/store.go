@@ -279,6 +279,26 @@ func (s *Store) CoarseTicketsForEntity(ctx context.Context, entityID string) ([]
 	return tickets, rows.Err()
 }
 
+// KnownEntity is what the server already knows about an identified visitor.
+type KnownEntity struct {
+	Email       string
+	Name        string
+	Company     string
+	CompanySize string
+}
+
+// EntityByID loads an identified visitor's known fields.
+func (s *Store) EntityByID(ctx context.Context, entityID string) (KnownEntity, error) {
+	var entity KnownEntity
+	err := s.pool.QueryRow(ctx,
+		`SELECT email, name, company, company_size FROM entities WHERE id = $1`, entityID).
+		Scan(&entity.Email, &entity.Name, &entity.Company, &entity.CompanySize)
+	if err != nil {
+		return KnownEntity{}, fmt.Errorf("loading entity: %w", err)
+	}
+	return entity, nil
+}
+
 // EntityIDByEmail resolves an entity by email, reporting whether one exists.
 func (s *Store) EntityIDByEmail(ctx context.Context, email string) (string, bool, error) {
 	var entityID string
