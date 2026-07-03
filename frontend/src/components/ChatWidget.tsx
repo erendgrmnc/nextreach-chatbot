@@ -63,11 +63,14 @@ export function ChatWidget({ open, onClose }: ChatWidgetProps) {
   const remainingChars = MAX_MESSAGE_CHARS - draft.length;
 
   // The composer grows with its content up to a cap, then scrolls inside.
+  // Overflow stays hidden below the cap - otherwise browsers render a
+  // permanent scrollbar track over the rounded corner.
   function resizeComposer() {
     const composer = composerRef.current;
     if (!composer) return;
     composer.style.height = "auto";
     composer.style.height = `${Math.min(composer.scrollHeight, COMPOSER_MAX_HEIGHT_PX)}px`;
+    composer.style.overflowY = composer.scrollHeight > COMPOSER_MAX_HEIGHT_PX ? "auto" : "hidden";
   }
 
   function handleComposerKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {

@@ -895,10 +895,10 @@ input, textarea, select { font-family: inherit; font-size: 0.95rem; color: inher
   background: var(--paper);
   outline-color: var(--emerald);
   resize: none;
-  overflow-y: auto;
+  overflow-y: hidden;
   line-height: 1.45;
   font-size: 0.95rem;
-  min-height: 41px;
+  min-height: 44px;
 }
 
 /* Floats above the composer so the layout never shifts. */
