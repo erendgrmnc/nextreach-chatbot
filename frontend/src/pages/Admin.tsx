@@ -1,8 +1,12 @@
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import {
+  AdminStats,
   ApiError,
+  EntityHistory,
   LeadDetail,
   LeadRow,
+  fetchAdminStats,
+  fetchEntityHistory,
   fetchLeadDetail,
   fetchLeads,
   updateLeadStatus,
@@ -14,6 +18,8 @@ const TIER_OPTIONS = ["", "Hot", "Warm", "Cold", "Junk"];
 const INTENT_OPTIONS = ["pricing", "demo", "integration", "support", "partnership", "other"];
 const STATUS_OPTIONS = ["new", "in_review", "closed"];
 const SKELETON_ROW_COUNT = 6;
+// Search fires server-side once typing pauses this long.
+const SEARCH_DEBOUNCE_MS = 350;
 
 type SortKey = "submitted_at" | "score";
 type SortDirection = "asc" | "desc";
@@ -27,7 +33,10 @@ export function Admin() {
   const [intentFilter, setIntentFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
   const [search, setSearch] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
   const [todayOnly, setTodayOnly] = useState(true);
+  const [stats, setStats] = useState<AdminStats | null>(null);
+  const [history, setHistory] = useState<EntityHistory | null>(null);
   const [sortKey, setSortKey] = useState<SortKey>("submitted_at");
   const [sortDirection, setSortDirection] = useState<SortDirection>("desc");
   const [detail, setDetail] = useState<LeadDetail | null>(null);
@@ -56,17 +65,33 @@ export function Admin() {
     try {
       setError("");
       setLoading(true);
-      setLeads(await fetchLeads(token, tierFilter, todayOnly));
+      const [leadRows, adminStats] = await Promise.all([
+        fetchLeads(token, {
+          tier: tierFilter,
+          intent: intentFilter,
+          status: statusFilter,
+          search: debouncedSearch,
+          todayOnly,
+        }),
+        fetchAdminStats(token),
+      ]);
+      setLeads(leadRows);
+      setStats(adminStats);
     } catch (loadError) {
       handleRequestError(loadError, "failed to load leads");
     } finally {
       setLoading(false);
     }
-  }, [token, tierFilter, todayOnly, handleRequestError]);
+  }, [token, tierFilter, intentFilter, statusFilter, debouncedSearch, todayOnly, handleRequestError]);
 
   useEffect(() => {
     void loadLeads();
   }, [loadLeads]);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebouncedSearch(search.trim()), SEARCH_DEBOUNCE_MS);
+    return () => window.clearTimeout(timer);
+  }, [search]);
 
   // Esc peels layers back one at a time: transcript modal first, then drawer.
   useEffect(() => {
@@ -83,23 +108,14 @@ export function Admin() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [detail, transcriptOpen]);
 
+  // Filters run server-side (plan §7 P3); only the sort is client-side.
   const visibleLeads = useMemo(() => {
-    const query = search.trim().toLowerCase();
-    const filtered = leads.filter((lead) => {
-      if (intentFilter && lead.intent !== intentFilter) return false;
-      if (statusFilter && lead.status !== statusFilter) return false;
-      if (!query) return true;
-      return [lead.name, lead.company, lead.email, lead.summary, lead.intent]
-        .join(" ")
-        .toLowerCase()
-        .includes(query);
-    });
     const direction = sortDirection === "asc" ? 1 : -1;
-    return [...filtered].sort((first, second) => {
+    return [...leads].sort((first, second) => {
       if (sortKey === "score") return (first.score - second.score) * direction;
       return (Date.parse(first.submitted_at) - Date.parse(second.submitted_at)) * direction;
     });
-  }, [leads, search, intentFilter, statusFilter, sortKey, sortDirection]);
+  }, [leads, sortKey, sortDirection]);
 
   const tierCounts = useMemo(() => {
     const counts = { Hot: 0, Warm: 0, Cold: 0 };
@@ -139,7 +155,12 @@ export function Admin() {
   async function openDetail(leadId: string) {
     try {
       setTranscriptOpen(false);
-      setDetail(await fetchLeadDetail(token, leadId));
+      setHistory(null);
+      const loaded = await fetchLeadDetail(token, leadId);
+      setDetail(loaded);
+      if (loaded.lead.entity_id) {
+        setHistory(await fetchEntityHistory(token, loaded.lead.entity_id));
+      }
     } catch (detailError) {
       handleRequestError(detailError, "failed to load lead");
     }
@@ -147,6 +168,7 @@ export function Admin() {
 
   function closeDetail() {
     setTranscriptOpen(false);
+    setHistory(null);
     setDetail(null);
   }
 
@@ -198,11 +220,29 @@ export function Admin() {
       </header>
 
       <div className="stat-row">
-        <StatTile value={leads.length} label={t("statTotal")} accent="total" />
-        <StatTile value={tierCounts.Hot} label="Hot" accent="hot" />
-        <StatTile value={tierCounts.Warm} label="Warm" accent="warm" />
-        <StatTile value={tierCounts.Cold} label="Cold" accent="cold" />
+        <StatTile value={stats?.today_total ?? leads.length} label={t("statTotal")} accent="total" />
+        <StatTile value={stats?.tier_counts["Hot"] ?? tierCounts.Hot} label="Hot" accent="hot" />
+        <StatTile value={stats?.tier_counts["Warm"] ?? tierCounts.Warm} label="Warm" accent="warm" />
+        <StatTile value={stats?.tier_counts["Cold"] ?? tierCounts.Cold} label="Cold" accent="cold" />
       </div>
+
+      {stats && (
+        <div className="funnel-strip" aria-label={t("funnelTitle")}>
+          <span className="funnel-title">{t("funnelTitle")}</span>
+          <FunnelStep label={t("funnelSessions")} count={stats.funnel["session_created"] ?? 0} />
+          <span className="funnel-arrow">→</span>
+          <FunnelStep label={t("funnelEngaged")} count={stats.funnel["conversation_engaged"] ?? 0} />
+          <span className="funnel-arrow">→</span>
+          <FunnelStep label={t("funnelEmail")} count={stats.funnel["email_captured"] ?? 0} />
+          <span className="funnel-arrow">→</span>
+          <FunnelStep label={t("funnelFinalized")} count={stats.funnel["finalized"] ?? 0} />
+          <span className="funnel-side">
+            {t("funnelDeclined")}: {stats.funnel["email_declined"] ?? 0} · {t("funnelFallback")}:{" "}
+            {stats.funnel["fallback_used"] ?? 0} · {t("funnelLockdown")}:{" "}
+            {stats.funnel["offtopic_lockdown"] ?? 0} · Junk: {stats.tier_counts["Junk"] ?? 0}
+          </span>
+        </div>
+      )}
 
       <div className="roster-toolbar">
         <label className="search-box">
@@ -391,6 +431,34 @@ export function Admin() {
                   </select>
                 </dd>
               </div>
+              {history && history.tickets.length > 1 && (
+                <div>
+                  <dt>
+                    {t("drawerHistory")} ({history.tickets.length - 1})
+                  </dt>
+                  <dd className="history-list">
+                    {history.tickets
+                      .filter((ticket) => ticket.id !== detail.lead.id)
+                      .map((ticket) => (
+                        <button
+                          key={ticket.id}
+                          className="history-row"
+                          onClick={() => void openDetail(ticket.id)}
+                        >
+                          <span className="mono-cell">{formatTime(ticket.submitted_at)}</span>
+                          <span className="chip chip-intent">{ticket.intent}</span>
+                          <span className={`status-pill status-${ticket.status}`}>
+                            {t(statusKey(ticket.status))}
+                          </span>
+                          <span className={`tier-badge tier-${ticket.tier.toLowerCase()}`}>
+                            <i />
+                            {ticket.score}
+                          </span>
+                        </button>
+                      ))}
+                  </dd>
+                </div>
+              )}
               <div>
                 <details className="score-details">
                   <summary>{t("drawerReasons")}</summary>
@@ -462,6 +530,14 @@ export function Admin() {
         </>
       )}
     </div>
+  );
+}
+
+function FunnelStep({ label, count }: { label: string; count: number }) {
+  return (
+    <span className="funnel-step">
+      <b>{count}</b> {label}
+    </span>
   );
 }
 

@@ -35,7 +35,11 @@ export function ChatWidget({ open, onClose }: ChatWidgetProps) {
   const scrollAnchor = useRef<HTMLDivElement>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
 
-  const greeting: ChatMessage = { role: "assistant", content: t("greeting") };
+  const [returningVisitor, setReturningVisitor] = useState(false);
+  const greeting: ChatMessage = {
+    role: "assistant",
+    content: t(returningVisitor ? "greetingReturning" : "greeting"),
+  };
 
   useEffect(() => {
     if (!open || sessionId) return;
@@ -45,6 +49,11 @@ export function ChatWidget({ open, onClose }: ChatWidgetProps) {
         if (session.messages && session.messages.length > 0) {
           setMessages(session.messages);
         }
+        // The returning greeting only makes sense on a fresh thread; a
+        // resumed transcript speaks for itself.
+        setReturningVisitor(
+          Boolean(session.has_open_request) && (session.messages ?? []).length === 0,
+        );
         if (session.status === "finalized") {
           setPhase("submitted");
         }

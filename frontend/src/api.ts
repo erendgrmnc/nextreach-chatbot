@@ -14,6 +14,7 @@ export interface SessionInfo {
   conversation_id: string;
   status?: string;
   messages?: ChatMessage[];
+  has_open_request?: boolean;
 }
 
 export interface StreamHandlers {
@@ -25,6 +26,7 @@ export interface StreamHandlers {
 
 export interface LeadRow {
   id: string;
+  entity_id: string;
   submitted_at: string;
   name: string;
   company: string;
@@ -204,16 +206,57 @@ function adminHeaders(token: string): HeadersInit {
   return { Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
 }
 
-export async function fetchLeads(token: string, tier: string, todayOnly: boolean): Promise<LeadRow[]> {
+export interface LeadQuery {
+  tier: string;
+  intent: string;
+  status: string;
+  search: string;
+  todayOnly: boolean;
+}
+
+export interface AdminStats {
+  today_total: number;
+  tier_counts: Record<string, number>;
+  funnel: Record<string, number>;
+}
+
+export interface EntityHistory {
+  email: string;
+  name: string;
+  company: string;
+  first_seen: string;
+  tickets: LeadRow[];
+}
+
+export async function fetchLeads(token: string, query: LeadQuery): Promise<LeadRow[]> {
   const parameters = new URLSearchParams();
-  if (tier) parameters.set("tier", tier);
-  if (!todayOnly) parameters.set("date", "all");
+  if (query.tier) parameters.set("tier", query.tier);
+  if (query.intent) parameters.set("intent", query.intent);
+  if (query.status) parameters.set("status", query.status);
+  if (query.search) parameters.set("search", query.search);
+  if (!query.todayOnly) parameters.set("date", "all");
   const response = await fetch(`/api/admin/leads?${parameters}`, { headers: adminHeaders(token) });
   if (!response.ok) {
     throw new ApiError(response.status, await parseErrorBody(response));
   }
   const body = await response.json();
   return body.leads as LeadRow[];
+}
+
+export async function fetchAdminStats(token: string): Promise<AdminStats> {
+  const response = await fetch("/api/admin/stats", { headers: adminHeaders(token) });
+  if (!response.ok) {
+    throw new ApiError(response.status, await parseErrorBody(response));
+  }
+  return (await response.json()) as AdminStats;
+}
+
+export async function fetchEntityHistory(token: string, entityId: string): Promise<EntityHistory> {
+  const response = await fetch(`/api/admin/entities/${entityId}`, { headers: adminHeaders(token) });
+  if (!response.ok) {
+    throw new ApiError(response.status, await parseErrorBody(response));
+  }
+  return (await response.json()) as EntityHistory;
 }
 
 export async function fetchLeadDetail(token: string, leadId: string): Promise<LeadDetail> {
