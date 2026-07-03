@@ -41,6 +41,8 @@ export interface LeadDetail {
   lead: LeadRow;
   problem: string;
   qualifiers: Record<string, unknown>;
+  suggested_reply: string;
+  enrich_status: "pending" | "ok" | "needs_review";
   transcript: { role: string; content: string; created_at: string }[];
 }
 

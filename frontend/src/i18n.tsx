@@ -3,6 +3,7 @@
 // browser language.
 import { createContext, ReactNode, useContext, useState } from "react";
 
+
 export type Language = "en" | "tr";
 
 const LANGUAGE_STORAGE_KEY = "nextreach.language";
@@ -117,7 +118,12 @@ const dictionaries = {
     drawerTier: "Tier / score",
     drawerStatus: "Status",
     drawerReasons: "Score reasons",
+    drawerReply: "Suggested reply",
+    copyReply: "Copy",
+    enrichPending: "AI notes are on their way; refresh in a few seconds.",
+    enrichFailed: "AI notes failed for this ticket; read the transcript below.",
     drawerTranscript: "Transcript",
+    viewTranscript: "View chat history",
     close: "Close",
   },
   tr: {
@@ -229,7 +235,12 @@ const dictionaries = {
     drawerTier: "Seviye / puan",
     drawerStatus: "Durum",
     drawerReasons: "Puan gerekçeleri",
+    drawerReply: "Önerilen yanıt",
+    copyReply: "Kopyala",
+    enrichPending: "AI notları hazırlanıyor; birkaç saniye sonra yenileyin.",
+    enrichFailed: "Bu talep için AI notları oluşturulamadı; aşağıdaki dökümü inceleyin.",
     drawerTranscript: "Konuşma dökümü",
+    viewTranscript: "Konuşma dökümünü görüntüle",
     close: "Kapat",
   },
 } as const;

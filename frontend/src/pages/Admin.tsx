@@ -30,6 +30,7 @@ export function Admin() {
   const [sortKey, setSortKey] = useState<SortKey>("submitted_at");
   const [sortDirection, setSortDirection] = useState<SortDirection>("desc");
   const [detail, setDetail] = useState<LeadDetail | null>(null);
+  const [transcriptOpen, setTranscriptOpen] = useState(false);
   const [error, setError] = useState("");
 
   const loadLeads = useCallback(async () => {
@@ -49,15 +50,20 @@ export function Admin() {
     void loadLeads();
   }, [loadLeads]);
 
-  // Esc closes the drawer, matching every roster UI out there.
+  // Esc peels layers back one at a time: transcript modal first, then drawer.
   useEffect(() => {
     if (!detail) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setDetail(null);
+      if (event.key !== "Escape") return;
+      if (transcriptOpen) {
+        setTranscriptOpen(false);
+        return;
+      }
+      setDetail(null);
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [detail]);
+  }, [detail, transcriptOpen]);
 
   const visibleLeads = useMemo(() => {
     const query = search.trim().toLowerCase();
@@ -113,10 +119,16 @@ export function Admin() {
 
   async function openDetail(leadId: string) {
     try {
+      setTranscriptOpen(false);
       setDetail(await fetchLeadDetail(token, leadId));
     } catch (detailError) {
       setError(detailError instanceof Error ? detailError.message : "failed to load lead");
     }
+  }
+
+  function closeDetail() {
+    setTranscriptOpen(false);
+    setDetail(null);
   }
 
   async function changeStatus(leadId: string, status: string) {
@@ -313,22 +325,23 @@ export function Admin() {
 
       {detail && (
         <>
-          <div className="drawer-backdrop" onClick={() => setDetail(null)} />
-          <aside className="drawer" role="dialog" aria-label={detail.lead.name || detail.lead.email}>
-            <header className="drawer-header">
+          <div className="modal-backdrop" onClick={closeDetail} />
+          <div className="ticket-modal" role="dialog" aria-label={detail.lead.name || detail.lead.email}>
+            <header className="modal-header ticket-header">
               <div>
                 <h2>{detail.lead.name || detail.lead.email}</h2>
-                <span className="drawer-sub mono-cell">{detail.lead.email}</span>
+                <span className="ticket-sub mono-cell">{detail.lead.email}</span>
               </div>
-              <button className="widget-close" onClick={() => setDetail(null)} aria-label={t("close")}>
+              <button className="widget-close" onClick={closeDetail} aria-label={t("close")}>
                 ×
               </button>
             </header>
 
+            <div className="ticket-body">
             <dl className="drawer-facts">
               <div>
                 <dt>{t("drawerWhy")}</dt>
-                <dd>{detail.problem || "—"}</dd>
+                <dd>{detail.lead.summary || detail.problem || "—"}</dd>
               </div>
               <div>
                 <dt>{t("drawerTier")}</dt>
@@ -368,17 +381,59 @@ export function Admin() {
                   ))}
                 </dd>
               </div>
+              <div>
+                <dt>{t("drawerReply")}</dt>
+                <dd>
+                  {detail.suggested_reply ? (
+                    <div className="suggested-reply">
+                      <p>{detail.suggested_reply}</p>
+                      <button
+                        className="ghost-button copy-button"
+                        onClick={() => void navigator.clipboard.writeText(detail.suggested_reply)}
+                      >
+                        {t("copyReply")}
+                      </button>
+                    </div>
+                  ) : (
+                    <span className="enrich-note">
+                      {detail.enrich_status === "needs_review" ? t("enrichFailed") : t("enrichPending")}
+                    </span>
+                  )}
+                </dd>
+              </div>
             </dl>
 
-            <h3>{t("drawerTranscript")}</h3>
-            <div className="drawer-transcript">
-              {detail.transcript.map((message, index) => (
-                <div key={index} className={`bubble bubble-${message.role}`}>
-                  {message.content}
-                </div>
-              ))}
+            <button className="ghost-button transcript-button" onClick={() => setTranscriptOpen(true)}>
+              <ChatBubbleIcon /> {t("viewTranscript")}
+              <span className="transcript-count">{detail.transcript.length}</span>
+            </button>
             </div>
-          </aside>
+          </div>
+
+          {transcriptOpen && (
+            <>
+              <div className="modal-backdrop stacked" onClick={() => setTranscriptOpen(false)} />
+              <div className="transcript-modal" role="dialog" aria-label={t("drawerTranscript")}>
+                <header className="modal-header">
+                  <h3>{t("drawerTranscript")}</h3>
+                  <button
+                    className="widget-close"
+                    onClick={() => setTranscriptOpen(false)}
+                    aria-label={t("close")}
+                  >
+                    ×
+                  </button>
+                </header>
+                <div className="modal-transcript">
+                  {detail.transcript.map((message, index) => (
+                    <div key={index} className={`bubble bubble-${message.role}`}>
+                      {message.content}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </>
+          )}
         </>
       )}
     </div>
@@ -441,6 +496,14 @@ function RefreshIcon() {
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d="M20 11a8 8 0 1 0-2.3 6" />
       <path d="M20 5v6h-6" />
+    </svg>
+  );
+}
+
+function ChatBubbleIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M21 12a8 8 0 0 1-8 8H4l2.4-2.9A8 8 0 1 1 21 12Z" />
     </svg>
   );
 }

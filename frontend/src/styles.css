@@ -1313,49 +1313,34 @@ input, textarea, select { font-family: inherit; font-size: 0.95rem; color: inher
 .empty-state p { font-family: var(--font-display); font-size: 1.1rem; color: var(--ink); }
 .empty-state span { font-size: 0.86rem; max-width: 30rem; }
 
-/* ---------- admin: drawer ---------- */
-
-.drawer-backdrop {
-  position: fixed;
-  inset: 0;
-  background: rgba(20, 38, 30, 0.32);
-  backdrop-filter: blur(2px);
-  z-index: 39;
-  animation: fade-in 0.22s ease both;
-}
+/* ---------- admin: ticket modal ---------- */
 
 @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
 
-.drawer {
+.ticket-modal {
   position: fixed;
-  top: 0;
-  right: 0;
-  width: min(480px, 100vw);
-  height: 100vh;
-  background: var(--paper-raised);
-  border-left: 1px solid var(--line);
-  box-shadow: var(--shadow);
-  padding: 28px;
-  overflow-y: auto;
-  animation: slide-in 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
-  z-index: 40;
-}
-
-@keyframes slide-in {
-  from { transform: translateX(60px); opacity: 0; }
-  to { transform: none; opacity: 1; }
-}
-
-.drawer-header {
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: min(680px, calc(100vw - 32px));
+  max-height: min(88vh, 860px);
   display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  margin-bottom: 20px;
+  flex-direction: column;
+  background: var(--paper-raised);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow);
+  z-index: 56;
+  animation: modal-pop 0.25s cubic-bezier(0.22, 1, 0.36, 1) both;
+  overflow: hidden;
 }
 
-.drawer-header h2 { font-family: var(--font-display); font-size: 1.35rem; }
-.drawer-sub { color: var(--ink-soft); }
-.drawer-header .widget-close { color: var(--ink); }
+.ticket-header { align-items: flex-start; }
+.ticket-header h2 { font-family: var(--font-display); font-size: 1.3rem; }
+.ticket-sub { color: var(--ink-soft); }
+.ticket-header .widget-close { color: var(--ink); }
+
+.ticket-body { flex: 1; overflow-y: auto; padding: 22px 24px 24px; }
 
 .drawer-facts { display: flex; flex-direction: column; gap: 16px; margin-bottom: 26px; }
 
@@ -1391,6 +1376,20 @@ input, textarea, select { font-family: inherit; font-size: 0.95rem; color: inher
 
 .reason-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 
+.suggested-reply {
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--emerald);
+  border-radius: 10px;
+  padding: 14px 16px;
+}
+
+.suggested-reply p { font-size: 0.92rem; white-space: pre-wrap; margin-bottom: 10px; }
+
+.copy-button { padding: 6px 14px; font-size: 0.82rem; }
+
+.enrich-note { font-size: 0.88rem; color: var(--ink-soft); font-style: italic; }
+
 .drawer-facts select {
   border: 1px solid var(--line);
   border-radius: 8px;
@@ -1398,9 +1397,74 @@ input, textarea, select { font-family: inherit; font-size: 0.95rem; color: inher
   background: var(--paper);
 }
 
-.drawer h3 { font-family: var(--font-display); font-size: 1.05rem; margin-bottom: 12px; }
+.transcript-button { width: 100%; justify-content: center; padding: 11px; }
 
-.drawer-transcript { display: flex; flex-direction: column; gap: 8px; }
+.transcript-count {
+  background: var(--emerald-soft);
+  color: var(--emerald-deep);
+  border-radius: 999px;
+  padding: 1px 9px;
+  font-size: 0.76rem;
+  font-weight: 700;
+}
+
+/* ---------- transcript modal ---------- */
+
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(20, 38, 30, 0.4);
+  backdrop-filter: blur(3px);
+  z-index: 55;
+  animation: fade-in 0.2s ease both;
+}
+
+/* The transcript stacks above the ticket modal. */
+.modal-backdrop.stacked { z-index: 57; }
+
+.transcript-modal {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: min(560px, calc(100vw - 32px));
+  max-height: min(80vh, 720px);
+  display: flex;
+  flex-direction: column;
+  background: var(--paper-raised);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow);
+  z-index: 58;
+  animation: modal-pop 0.25s cubic-bezier(0.22, 1, 0.36, 1) both;
+  overflow: hidden;
+}
+
+@keyframes modal-pop {
+  from { opacity: 0; transform: translate(-50%, -48%) scale(0.97); }
+  to { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+}
+
+.modal-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--line);
+}
+
+.modal-header h3 { font-family: var(--font-display); font-size: 1.15rem; }
+.modal-header .widget-close { color: var(--ink); }
+
+.modal-transcript {
+  flex: 1;
+  overflow-y: auto;
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background: var(--paper);
+}
 
 /* ---------- responsive ---------- */
 
@@ -1414,40 +1478,57 @@ input, textarea, select { font-family: inherit; font-size: 0.95rem; color: inher
 }
 
 @media (max-width: 860px) {
-  /* Roster collapses into cards: hide the header row, each cell shows its
-     own label from data-label. */
+  /* Roster collapses into designed cards. Column order in the DOM:
+     1 submitted · 2 name · 3 company · 4 intent · 5 score · 6 status ·
+     7 email · 8 summary. Flex `order` recomposes them per card. */
   .roster-card { background: none; border: none; box-shadow: none; overflow: visible; }
   .lead-table thead { display: none; }
-  .lead-table, .lead-table tbody, .lead-table tr, .lead-table td { display: block; }
+  .lead-table, .lead-table tbody { display: block; }
   .lead-table tbody tr {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 10px;
     background: var(--paper-raised);
     border: 1px solid var(--line);
     border-radius: var(--radius);
     margin-bottom: 12px;
-    padding: 6px 2px;
+    padding: 14px 16px;
     box-shadow: var(--shadow-soft);
   }
   .lead-table tbody tr:hover { box-shadow: var(--shadow-soft); }
-  .lead-table td {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 18px;
-    border-top: none;
-    padding: 8px 16px;
-  }
-  .lead-table td::before {
-    content: attr(data-label);
-    font-size: 0.7rem;
-    text-transform: uppercase;
-    letter-spacing: 0.08em;
+  .lead-table td { display: block; border: none; padding: 0; }
+  .lead-table td::before { content: none; }
+
+  .lead-table td:nth-child(2) { order: 1; font-weight: 600; }
+  .lead-table td:nth-child(3) {
+    order: 2;
+    flex: 1;
+    min-width: 0;
     color: var(--ink-soft);
-    flex-shrink: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
-  .summary-cell { white-space: normal; max-width: none; text-align: right; }
-  .mono-cell { white-space: normal; word-break: break-all; text-align: right; }
-  .skeleton-row td::before { content: ""; }
-  .empty-row-wrap { border: none !important; background: none !important; box-shadow: none !important; }
+  .lead-table td:nth-child(5) { order: 3; }
+  .lead-table td:nth-child(4) { order: 4; }
+  .lead-table td:nth-child(6) { order: 5; }
+  .lead-table td:nth-child(1) { order: 6; margin-left: auto; font-size: 0.74rem; color: var(--ink-soft); }
+  .lead-table td:nth-child(7) { order: 7; width: 100%; font-size: 0.78rem; word-break: break-all; white-space: normal; }
+  .lead-table td:nth-child(8) {
+    order: 8;
+    width: 100%;
+    max-width: none;
+    white-space: normal;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+
+  .skeleton-row td { order: 0 !important; width: 100% !important; margin: 0; flex: none; }
+  .empty-row-wrap { border: none !important; background: none !important; box-shadow: none !important; padding: 0 !important; }
+  .empty-row-wrap td { width: 100%; }
 }
 
 @media (max-width: 640px) {
@@ -1463,7 +1544,19 @@ input, textarea, select { font-family: inherit; font-size: 0.95rem; color: inher
   .admin-topbar-actions { width: 100%; justify-content: space-between; }
   .stat-row { grid-template-columns: repeat(2, 1fr); gap: 10px; }
   .roster-toolbar select { flex: 1; }
-  .drawer { padding: 20px; }
+
+  /* Both modals become full-screen sheets on phones. */
+  .ticket-modal, .transcript-modal {
+    top: 0;
+    left: 0;
+    transform: none;
+    width: 100vw;
+    height: 100dvh;
+    max-height: none;
+    border-radius: 0;
+    border: none;
+    animation: rise 0.25s ease both;
+  }
 
   /* Chat becomes a full-screen sheet on phones. */
   .widget-panel {
