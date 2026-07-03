@@ -133,10 +133,14 @@ func (s *Store) ActiveConversation(ctx context.Context, sessionID string) (Conve
 
 // shouldResume decides whether a rehydrating widget picks an active thread
 // back up. Support conversations are settled once answered — they never file
-// a ticket (plan §5), so there is no capture progress worth recovering — and
-// a thread idle past the timeout reads as a new visit.
+// a ticket (plan §5), so there is no capture progress worth recovering; a
+// locked-down off-topic thread holds no lead either; and a thread idle past
+// the timeout reads as a new visit.
 func shouldResume(conversation Conversation, lastActivity, now time.Time) bool {
 	if conversation.State.Intent == string(lead.IntentSupport) {
+		return false
+	}
+	if conversation.State.OffTopicLockdown() {
 		return false
 	}
 	return now.Sub(lastActivity) <= conversationIdleTimeout
