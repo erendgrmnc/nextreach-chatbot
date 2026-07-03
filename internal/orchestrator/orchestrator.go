@@ -96,6 +96,7 @@ func (o *Orchestrator) HandleMessage(ctx context.Context, conversation store.Con
 		return TurnResult{}, err
 	}
 
+	emailDeclinedBefore := state.Declined[lead.SlotEmail]
 	turn := &turnContext{conversation: conversation, state: &state}
 	if err := o.runToolLoop(ctx, turn, trimHistory(history), emit); err != nil {
 		return TurnResult{}, err
@@ -104,8 +105,20 @@ func (o *Orchestrator) HandleMessage(ctx context.Context, conversation store.Con
 	if turnWasOffTopic(turn, userText) {
 		state.OffTopicTurns++
 		state.OffTopicStreak++
+		if state.OffTopicLockdown() {
+			o.store.RecordEvent(ctx, conversation.SessionID, store.EventOffTopicLockdown)
+		}
 	} else {
 		state.OffTopicStreak = 0
+	}
+	if state.VisitorTurns == 1 {
+		o.store.RecordEvent(ctx, conversation.SessionID, store.EventConversationEngaged)
+	}
+	if turn.emailCapturedThisTurn {
+		o.store.RecordEvent(ctx, conversation.SessionID, store.EventEmailCaptured)
+	}
+	if !emailDeclinedBefore && state.Declined[lead.SlotEmail] {
+		o.store.RecordEvent(ctx, conversation.SessionID, store.EventEmailDeclined)
 	}
 
 	if err := o.store.SaveState(ctx, conversation.ID, state); err != nil {
@@ -269,14 +282,32 @@ func (o *Orchestrator) executeSearchKB(ctx context.Context, turn *turnContext, a
 	}
 
 	turn.kbUsed = true
-	// P1: intent-keyed answer templates only; tsvector search over
-	// kb_documents is the P3 upgrade (plan §5.3 phasing).
-	content, found, err := o.store.TemplateAnswer(ctx, query.Intent, turn.state.Language)
+	// Curated template first (deterministic per-intent answer), then
+	// full-text retrieval for the specific question (plan §5.3). "content"
+	// stays the primary answer for provider compatibility.
+	template, _, err := o.store.TemplateAnswer(ctx, query.Intent, turn.state.Language)
 	if err != nil {
 		o.logger.Error("template lookup failed", "error", err)
 		return toolError("lookup failed")
 	}
-	result := map[string]any{"found": found, "content": content}
+
+	var documents []store.KBDocument
+	if query.Query != "" {
+		if documents, err = o.store.SearchKB(ctx, query.Query, turn.state.Language); err != nil {
+			o.logger.Error("kb search failed", "error", err)
+			documents = nil // template alone can still ground the answer
+		}
+	}
+
+	content := template
+	if content == "" && len(documents) > 0 {
+		content = documents[0].Content
+	}
+	result := map[string]any{
+		"found":     content != "",
+		"content":   content,
+		"documents": documents,
+	}
 	encoded, _ := json.Marshal(result)
 	return string(encoded)
 }

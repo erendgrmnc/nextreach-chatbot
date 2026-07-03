@@ -74,6 +74,8 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /api/admin/leads", limitAdmin(s.handleListLeads))
 	mux.Handle("GET /api/admin/leads/{id}", limitAdmin(s.handleLeadDetail))
 	mux.Handle("PATCH /api/admin/leads/{id}", limitAdmin(s.handleUpdateLead))
+	mux.Handle("GET /api/admin/stats", limitAdmin(s.handleAdminStats))
+	mux.Handle("GET /api/admin/entities/{id}", limitAdmin(s.handleEntityHistory))
 
 	mux.Handle("/", s.static)
 

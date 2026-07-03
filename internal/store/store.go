@@ -36,6 +36,18 @@ const (
 	EnrichNeedsReview = "needs_review"
 )
 
+// Funnel event types (plan §8): session_created and finalized are written
+// inside their transactions; the rest are best-effort via RecordEvent.
+const (
+	EventSessionCreated      = "session_created"
+	EventConversationEngaged = "conversation_engaged"
+	EventEmailCaptured       = "email_captured"
+	EventEmailDeclined       = "email_declined"
+	EventFinalized           = "finalized"
+	EventFallbackUsed        = "fallback_used"
+	EventOffTopicLockdown    = "offtopic_lockdown"
+)
+
 // Store wraps the connection pool.
 type Store struct {
 	pool *pgxpool.Pool
@@ -367,6 +379,38 @@ func (s *Store) History(ctx context.Context, conversationID string) ([]llm.Messa
 func (s *Store) RecordEvent(ctx context.Context, sessionID, eventType string) {
 	// Funnel events are best-effort; they never fail a user-facing request.
 	_, _ = s.pool.Exec(ctx, `INSERT INTO events (session_id, type) VALUES ($1, $2)`, sessionID, eventType)
+}
+
+// IdempotentResponse returns the stored response for a session-scoped
+// Idempotency-Key, if this exact request was already processed.
+func (s *Store) IdempotentResponse(ctx context.Context, sessionID, key string) (json.RawMessage, bool, error) {
+	var response json.RawMessage
+	err := s.pool.QueryRow(ctx,
+		`SELECT response FROM idempotency_keys WHERE session_id = $1 AND key = $2`,
+		sessionID, key).Scan(&response)
+	if err == pgx.ErrNoRows {
+		return nil, false, nil
+	}
+	if err != nil {
+		return nil, false, fmt.Errorf("loading idempotent response: %w", err)
+	}
+	return response, true, nil
+}
+
+// SaveIdempotentResponse stores a response for replay; a concurrent duplicate
+// keeps the first write.
+func (s *Store) SaveIdempotentResponse(ctx context.Context, sessionID, key string, response any) error {
+	encoded, err := json.Marshal(response)
+	if err != nil {
+		return fmt.Errorf("encoding idempotent response: %w", err)
+	}
+	_, err = s.pool.Exec(ctx,
+		`INSERT INTO idempotency_keys (session_id, key, response) VALUES ($1, $2, $3)
+		 ON CONFLICT (session_id, key) DO NOTHING`, sessionID, key, encoded)
+	if err != nil {
+		return fmt.Errorf("saving idempotent response: %w", err)
+	}
+	return nil
 }
 
 // TemplateAnswer returns the curated answer for an intent (P1 search_kb) in

@@ -78,11 +78,31 @@ func (s *Server) handleGetSession(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"session_id":      session.ID,
-		"conversation_id": conversation.ID,
-		"status":          conversation.Status,
-		"messages":        visible,
+		"session_id":       session.ID,
+		"conversation_id":  conversation.ID,
+		"status":           conversation.Status,
+		"messages":         visible,
+		"has_open_request": s.hasOpenRequest(r.Context(), session),
 	})
+}
+
+// hasOpenRequest reports whether a returning, identified visitor has an
+// unfinished request - the widget greets them accordingly (plan §5.1).
+func (s *Server) hasOpenRequest(ctx context.Context, session store.Session) bool {
+	if session.EntityID == nil {
+		return false
+	}
+	tickets, err := s.store.CoarseTicketsForEntity(ctx, *session.EntityID)
+	if err != nil {
+		s.logger.Error("open request lookup failed", "error", err)
+		return false
+	}
+	for _, ticket := range tickets {
+		if ticket.Status != "closed" {
+			return true
+		}
+	}
+	return false
 }
 
 // handleSendMessage runs one visitor turn and streams the SSE contract
@@ -161,6 +181,20 @@ func (s *Server) handleFallbackFinalize(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
+	// A repeated Idempotency-Key replays the stored response instead of
+	// creating a second ticket (plan §3; retry-safe form submits).
+	idempotencyKey := r.Header.Get("Idempotency-Key")
+	if idempotencyKey != "" {
+		stored, replay, err := s.store.IdempotentResponse(r.Context(), session.ID, idempotencyKey)
+		if err != nil {
+			s.logger.Error("idempotency lookup failed", "error", err)
+		} else if replay {
+			w.Header().Set("Idempotency-Replayed", "true")
+			writeJSON(w, http.StatusCreated, json.RawMessage(stored))
+			return
+		}
+	}
+
 	slots := conversation.State
 	slots.Email = body.Email
 	if slots.Intent == "" {
@@ -176,11 +210,19 @@ func (s *Server) handleFallbackFinalize(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusInternalServerError, "internal_error", "could not submit request")
 		return
 	}
+	s.store.RecordEvent(r.Context(), session.ID, store.EventFallbackUsed)
 	s.orchestrator.EnrichTicketAsync(finalizeResult.TicketID, conversation.ID, slots)
-	writeJSON(w, http.StatusCreated, map[string]any{
+
+	payload := map[string]any{
 		"ticket_id": finalizeResult.TicketID,
 		"attached":  finalizeResult.Attached,
-	})
+	}
+	if idempotencyKey != "" {
+		if err := s.store.SaveIdempotentResponse(r.Context(), session.ID, idempotencyKey, payload); err != nil {
+			s.logger.Error("idempotency save failed", "error", err)
+		}
+	}
+	writeJSON(w, http.StatusCreated, payload)
 }
 
 // authorizeSession checks that the cookie token owns the {id} in the path -

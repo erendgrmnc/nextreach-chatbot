@@ -127,7 +127,7 @@ func toolDefinitions() []llm.ToolDef {
 		},
 		{
 			Name:        "search_kb",
-			Description: "Look up NextReach product facts (pricing, plans, integrations, support). Call this before making ANY factual claim about the product.",
+			Description: "Look up NextReach product facts (pricing, plans, integrations, support, policies). Returns a curated answer for the intent plus knowledge-base documents matching your query; answer ONLY from what it returns. Call it before making ANY factual claim about the product.",
 			Parameters:  searchKBSchema,
 		},
 		{
