@@ -6,7 +6,25 @@ import (
 	"github.com/stretchr/testify/assert"
 
 	"nextreach/internal/lead"
+	"nextreach/internal/llm"
 )
+
+func TestTrimHistory(t *testing.T) {
+	var long []llm.Message
+	for index := 0; index < maxHistoryMessages+6; index++ {
+		long = append(long, llm.Message{Role: llm.RoleUser, Content: "m"})
+	}
+	assert.Len(t, trimHistory(long), maxHistoryMessages)
+
+	short := []llm.Message{{Role: llm.RoleUser, Content: "hi"}}
+	assert.Len(t, trimHistory(short), 1, "short histories pass through untouched")
+
+	// A window that starts on a tool result would orphan it - protocol error.
+	orphaned := append([]llm.Message{{Role: llm.RoleTool, Content: "{}"}},
+		trimHistory(long)[:maxHistoryMessages-1]...)
+	trimmed := trimHistory(orphaned)
+	assert.NotEqual(t, llm.RoleTool, trimmed[0].Role)
+}
 
 func TestTurnWasOffTopic(t *testing.T) {
 	testCases := []struct {

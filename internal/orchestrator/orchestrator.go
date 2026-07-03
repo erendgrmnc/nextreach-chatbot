@@ -26,6 +26,11 @@ const (
 	// maxVisitorTurns hard-caps one conversation's LLM spend: history is
 	// replayed every turn, so an endless thread grows quadratically.
 	maxVisitorTurns = 40
+	// maxHistoryMessages bounds the history replayed to the LLM per call.
+	// Slot state carries the durable facts, so older small talk is dead
+	// weight - and on free tiers a long history alone can exceed the
+	// tokens-per-minute budget in a single turn.
+	maxHistoryMessages = 24
 )
 
 // Emitter receives SSE events as the turn progresses (plan §3 SSE contract).
@@ -92,7 +97,7 @@ func (o *Orchestrator) HandleMessage(ctx context.Context, conversation store.Con
 	}
 
 	turn := &turnContext{conversation: conversation, state: &state}
-	if err := o.runToolLoop(ctx, turn, history, emit); err != nil {
+	if err := o.runToolLoop(ctx, turn, trimHistory(history), emit); err != nil {
 		return TurnResult{}, err
 	}
 
@@ -194,6 +199,19 @@ func (o *Orchestrator) runToolLoop(ctx context.Context, turn *turnContext, histo
 		request.System = buildSystemPrompt(*turn.state)
 	}
 	return nil
+}
+
+// trimHistory keeps the newest maxHistoryMessages, then drops leading tool
+// results whose assistant tool-call message fell outside the window - an
+// orphan tool message is a protocol violation OpenAI-compatible APIs reject.
+func trimHistory(history []llm.Message) []llm.Message {
+	if len(history) > maxHistoryMessages {
+		history = history[len(history)-maxHistoryMessages:]
+	}
+	for len(history) > 0 && history[0].Role == llm.RoleTool {
+		history = history[1:]
+	}
+	return history
 }
 
 // executeTool dispatches one tool call; malformed arguments degrade to an

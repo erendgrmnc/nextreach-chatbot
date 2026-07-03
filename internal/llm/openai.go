@@ -21,6 +21,10 @@ const (
 	// defaultRetryBackoff is the base wait between attempts (doubled each retry);
 	// a Retry-After header wins when it asks for longer.
 	defaultRetryBackoff = 2 * time.Second
+	// rateLimitFloor is the minimum wait after a 429: sliding token-per-minute
+	// windows refill slowly, and the server's Retry-After is often optimistic
+	// when the caller's own turn saturated the window.
+	rateLimitFloor = 12 * time.Second
 	// chatTemperature keeps replies focused; provider-default sampling (1.0)
 	// produced degenerate repeated/garbled text on some Groq models.
 	chatTemperature = 0.6
@@ -28,11 +32,12 @@ const (
 
 // OpenAIProvider talks to any OpenAI-compatible chat-completions endpoint.
 type OpenAIProvider struct {
-	baseURL      string
-	model        string
-	apiKey       string
-	httpClient   *http.Client
-	retryBackoff time.Duration
+	baseURL        string
+	model          string
+	apiKey         string
+	httpClient     *http.Client
+	retryBackoff   time.Duration
+	rateLimitDelay time.Duration
 	// reasoningFormat is a Groq extension for reasoning models (gpt-oss,
 	// qwen3): "hidden" keeps the thinking channel out of the visible reply.
 	reasoningFormat string
@@ -48,11 +53,12 @@ func (p *OpenAIProvider) WithReasoningFormat(format string) *OpenAIProvider {
 // NewOpenAI builds a provider for the configured endpoint.
 func NewOpenAI(baseURL, model, apiKey string) *OpenAIProvider {
 	return &OpenAIProvider{
-		baseURL:      baseURL,
-		model:        model,
-		apiKey:       apiKey,
-		httpClient:   &http.Client{Timeout: openAIRequestTimeout},
-		retryBackoff: defaultRetryBackoff,
+		baseURL:        baseURL,
+		model:          model,
+		apiKey:         apiKey,
+		httpClient:     &http.Client{Timeout: openAIRequestTimeout},
+		retryBackoff:   defaultRetryBackoff,
+		rateLimitDelay: rateLimitFloor,
 	}
 }
 
@@ -112,9 +118,13 @@ func (p *OpenAIProvider) Chat(ctx context.Context, request Request) (Response, e
 
 	var lastErr error
 	var serverWait time.Duration
+	var rateLimited bool
 	for attempt := 0; attempt <= maxTransientRetries; attempt++ {
 		if attempt > 0 {
 			delay := max(p.retryBackoff<<(attempt-1), serverWait)
+			if rateLimited {
+				delay = max(delay, p.rateLimitDelay)
+			}
 			// Sleeping past the turn deadline would surface a useless
 			// "context deadline exceeded" - fail fast with the real error.
 			if deadline, hasDeadline := ctx.Deadline(); hasDeadline && time.Until(deadline) < delay {
@@ -127,58 +137,73 @@ func (p *OpenAIProvider) Chat(ctx context.Context, request Request) (Response, e
 			}
 		}
 
-		response, retryAfter, retryable, err := p.roundTrip(ctx, body)
+		response, outcome, err := p.roundTrip(ctx, body)
 		if err == nil {
 			return response, nil
 		}
-		if !retryable {
+		if !outcome.retryable {
 			return Response{}, err
 		}
 		lastErr = err
-		serverWait = retryAfter
+		serverWait = outcome.retryAfter
+		rateLimited = outcome.rateLimited
 	}
 	return Response{}, lastErr
 }
 
-// roundTrip performs one HTTP attempt; retryable marks failures worth another
-// try, retryAfter carries the server's Retry-After wish (0 when absent).
-func (p *OpenAIProvider) roundTrip(ctx context.Context, body []byte) (response Response, retryAfter time.Duration, retryable bool, err error) {
+// attemptOutcome describes how one failed HTTP attempt should be handled.
+type attemptOutcome struct {
+	retryable   bool
+	rateLimited bool
+	// retryAfter carries the server's Retry-After wish (0 when absent).
+	retryAfter time.Duration
+}
+
+// roundTrip performs one HTTP attempt.
+func (p *OpenAIProvider) roundTrip(ctx context.Context, body []byte) (response Response, outcome attemptOutcome, err error) {
 	httpRequest, err := http.NewRequestWithContext(ctx, http.MethodPost, p.baseURL+"/chat/completions", bytes.NewReader(body))
 	if err != nil {
-		return Response{}, 0, false, fmt.Errorf("building chat request: %w", err)
+		return Response{}, attemptOutcome{}, fmt.Errorf("building chat request: %w", err)
 	}
 	httpRequest.Header.Set("Content-Type", "application/json")
 	httpRequest.Header.Set("Authorization", "Bearer "+p.apiKey)
 
 	httpResponse, err := p.httpClient.Do(httpRequest)
 	if err != nil {
-		return Response{}, 0, true, fmt.Errorf("calling LLM API: %w", err)
+		return Response{}, attemptOutcome{retryable: true}, fmt.Errorf("calling LLM API: %w", err)
 	}
 	defer httpResponse.Body.Close()
 
 	responseBody, err := io.ReadAll(httpResponse.Body)
 	if err != nil {
-		return Response{}, 0, true, fmt.Errorf("reading LLM response: %w", err)
+		return Response{}, attemptOutcome{retryable: true}, fmt.Errorf("reading LLM response: %w", err)
 	}
-	transientStatus := httpResponse.StatusCode == http.StatusTooManyRequests || httpResponse.StatusCode >= http.StatusInternalServerError
-	retryAfter = parseRetryAfter(httpResponse.Header.Get("Retry-After"))
+
+	rateLimited := httpResponse.StatusCode == http.StatusTooManyRequests
+	failure := attemptOutcome{
+		retryable:   rateLimited || httpResponse.StatusCode >= http.StatusInternalServerError,
+		rateLimited: rateLimited,
+		retryAfter:  parseRetryAfter(httpResponse.Header.Get("Retry-After")),
+	}
 
 	var parsed openAIResponse
 	if err := json.Unmarshal(responseBody, &parsed); err != nil {
-		return Response{}, retryAfter, transientStatus, fmt.Errorf("decoding LLM response (status %d): %w", httpResponse.StatusCode, err)
+		return Response{}, failure, fmt.Errorf("decoding LLM response (status %d): %w", httpResponse.StatusCode, err)
 	}
 	if parsed.Error != nil {
 		// A hallucinated tool name fails Groq's request validation with a
 		// 400; a re-roll usually produces a valid call, so retry it.
-		hallucinatedTool := httpResponse.StatusCode == http.StatusBadRequest &&
-			strings.Contains(strings.ToLower(parsed.Error.Message), "tool call validation failed")
-		return Response{}, retryAfter, transientStatus || hallucinatedTool, fmt.Errorf("LLM API error (status %d): %s", httpResponse.StatusCode, parsed.Error.Message)
+		if httpResponse.StatusCode == http.StatusBadRequest &&
+			strings.Contains(strings.ToLower(parsed.Error.Message), "tool call validation failed") {
+			failure.retryable = true
+		}
+		return Response{}, failure, fmt.Errorf("LLM API error (status %d): %s", httpResponse.StatusCode, parsed.Error.Message)
 	}
 	if len(parsed.Choices) == 0 {
-		return Response{}, retryAfter, transientStatus, fmt.Errorf("LLM API returned no choices (status %d)", httpResponse.StatusCode)
+		return Response{}, failure, fmt.Errorf("LLM API returned no choices (status %d)", httpResponse.StatusCode)
 	}
 
-	return decodeWireMessage(parsed.Choices[0].Message), 0, false, nil
+	return decodeWireMessage(parsed.Choices[0].Message), attemptOutcome{}, nil
 }
 
 // parseRetryAfter reads a Retry-After header given in (possibly fractional)

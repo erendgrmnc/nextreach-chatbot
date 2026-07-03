@@ -18,6 +18,7 @@ const stubChatCompletion = `{"choices":[{"message":{"role":"assistant","content"
 func newStubProvider(serverURL string) *OpenAIProvider {
 	provider := NewOpenAI(serverURL, "test-model", "test-key")
 	provider.retryBackoff = time.Millisecond
+	provider.rateLimitDelay = time.Millisecond
 	return provider
 }
 
