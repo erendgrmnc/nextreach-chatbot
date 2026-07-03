@@ -53,7 +53,14 @@ func main() {
 }
 
 func run(logger *slog.Logger) error {
-	databaseURL := os.Getenv("DATABASE_URL")
+	// Prefer the direct connection when the platform provides both (Neon
+	// injects DATABASE_URL_UNPOOLED): pgx and goose use prepared statements,
+	// whose names collide across a transaction-mode pgbouncer pool and crash
+	// boot migrations with "prepared statement name is already in use".
+	databaseURL := os.Getenv("DATABASE_URL_UNPOOLED")
+	if databaseURL == "" {
+		databaseURL = os.Getenv("DATABASE_URL")
+	}
 	if databaseURL == "" {
 		return fmt.Errorf("DATABASE_URL is required")
 	}
