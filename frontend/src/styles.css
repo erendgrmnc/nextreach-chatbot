@@ -1003,7 +1003,10 @@ input, textarea, select { font-family: inherit; font-size: 0.95rem; color: inher
   max-width: 1280px;
   margin: 0 auto;
   padding: 30px 28px 60px;
-  animation: rise 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+  /* Opacity-only entry: a filling transform animation here would turn this
+     into the containing block for the fixed-position modals and break
+     their viewport centering. */
+  animation: fade-in 0.45s ease both;
 }
 
 .admin-topbar {
@@ -1342,6 +1345,14 @@ input, textarea, select { font-family: inherit; font-size: 0.95rem; color: inher
 
 .ticket-body { flex: 1; overflow-y: auto; padding: 22px 24px 24px; }
 
+/* The primary action stays visible at every size - never below the fold. */
+.ticket-footer {
+  flex-shrink: 0;
+  padding: 14px 24px;
+  border-top: 1px solid var(--line);
+  background: var(--paper-raised);
+}
+
 .drawer-facts { display: flex; flex-direction: column; gap: 16px; margin-bottom: 26px; }
 
 .drawer-facts dt {
@@ -1375,6 +1386,19 @@ input, textarea, select { font-family: inherit; font-size: 0.95rem; color: inher
 .drawer-score b { font-family: var(--font-display); font-size: 1.05rem; }
 
 .reason-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+
+/* Score points fold away by default; the tier bar carries the headline. */
+.score-details summary {
+  cursor: pointer;
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.09em;
+  color: var(--ink-soft);
+  user-select: none;
+}
+
+.score-details summary:hover { color: var(--ink); }
+.score-details[open] summary { margin-bottom: 8px; }
 
 .suggested-reply {
   background: var(--paper);
@@ -1529,6 +1553,19 @@ input, textarea, select { font-family: inherit; font-size: 0.95rem; color: inher
   .skeleton-row td { order: 0 !important; width: 100% !important; margin: 0; flex: none; }
   .empty-row-wrap { border: none !important; background: none !important; box-shadow: none !important; padding: 0 !important; }
   .empty-row-wrap td { width: 100%; }
+
+  /* Where the roster becomes cards, both modals become full-bleed sheets:
+     inset-based sizing avoids the 100vw scrollbar slivers. */
+  .ticket-modal, .transcript-modal {
+    inset: 0;
+    transform: none;
+    width: 100%;
+    height: 100dvh;
+    max-height: none;
+    border-radius: 0;
+    border: none;
+    animation: rise 0.25s ease both;
+  }
 }
 
 @media (max-width: 640px) {
@@ -1544,19 +1581,6 @@ input, textarea, select { font-family: inherit; font-size: 0.95rem; color: inher
   .admin-topbar-actions { width: 100%; justify-content: space-between; }
   .stat-row { grid-template-columns: repeat(2, 1fr); gap: 10px; }
   .roster-toolbar select { flex: 1; }
-
-  /* Both modals become full-screen sheets on phones. */
-  .ticket-modal, .transcript-modal {
-    top: 0;
-    left: 0;
-    transform: none;
-    width: 100vw;
-    height: 100dvh;
-    max-height: none;
-    border-radius: 0;
-    border: none;
-    animation: rise 0.25s ease both;
-  }
 
   /* Chat becomes a full-screen sheet on phones. */
   .widget-panel {

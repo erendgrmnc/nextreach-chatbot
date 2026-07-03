@@ -392,14 +392,16 @@ export function Admin() {
                 </dd>
               </div>
               <div>
-                <dt>{t("drawerReasons")}</dt>
-                <dd className="reason-chips">
-                  {reasonList(detail.qualifiers).map((reason) => (
-                    <span key={reason} className="chip chip-reason">
-                      {reason}
-                    </span>
-                  ))}
-                </dd>
+                <details className="score-details">
+                  <summary>{t("drawerReasons")}</summary>
+                  <div className="reason-chips">
+                    {reasonList(detail.qualifiers).map((reason) => (
+                      <span key={reason} className="chip chip-reason">
+                        {reason}
+                      </span>
+                    ))}
+                  </div>
+                </details>
               </div>
               <div>
                 <dt>{t("drawerReply")}</dt>
@@ -423,11 +425,14 @@ export function Admin() {
               </div>
             </dl>
 
-            <button className="ghost-button transcript-button" onClick={() => setTranscriptOpen(true)}>
-              <ChatBubbleIcon /> {t("viewTranscript")}
-              <span className="transcript-count">{detail.transcript.length}</span>
-            </button>
             </div>
+
+            <footer className="ticket-footer">
+              <button className="ghost-button transcript-button" onClick={() => setTranscriptOpen(true)}>
+                <ChatBubbleIcon /> {t("viewTranscript")}
+                <span className="transcript-count">{detail.transcript.length}</span>
+              </button>
+            </footer>
           </div>
 
           {transcriptOpen && (
