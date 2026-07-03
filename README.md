@@ -8,7 +8,7 @@ lead. A small admin view lets the team triage today's requests.
 
 > Design docs: [`docs/plan.md`](./docs/plan.md) and the diagrams in [`docs/`](./docs/).
 
-**Live demo:** _TODO (Vercel URL)_
+**Live demo:** https://nextreach-case.vercel.app · API docs: https://nextreach-case.vercel.app/api/docs
 
 ## How to run locally
 
@@ -171,7 +171,7 @@ taleplerini önceliklendirmesini sağlar.
 > Tasarım dokümanları: [`docs/plan.md`](./docs/plan.md) ve [`docs/`](./docs/) içindeki
 > diyagramlar.
 
-**Canlı demo:** _TODO (Vercel URL'i)_
+**Canlı demo:** https://nextreach-case.vercel.app · API dokümanı: https://nextreach-case.vercel.app/api/docs
 
 ## Lokalde çalıştırma
 
