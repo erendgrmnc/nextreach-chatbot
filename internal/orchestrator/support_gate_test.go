@@ -36,6 +36,6 @@ func TestBuildSystemPrompt_SupportConversationSkipsFinalizeNudge(t *testing.T) {
 	pricingState := supportState
 	pricingState.Intent = string(lead.IntentPricing)
 
-	assert.NotContains(t, buildSystemPrompt(supportState), finalizeNudge)
-	assert.Contains(t, buildSystemPrompt(pricingState), finalizeNudge)
+	assert.NotContains(t, buildSystemPrompt(supportState, false), finalizeNudge)
+	assert.Contains(t, buildSystemPrompt(pricingState, false), finalizeNudge)
 }

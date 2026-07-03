@@ -41,16 +41,24 @@ const emailNudge = "IMPORTANT: The free-question budget is spent. Answer the vis
 // hardStopNudge is injected at the visitor-turn hard stop.
 const hardStopNudge = "IMPORTANT: This conversation has reached its length limit. Ask for the work email if missing, otherwise call finalize_lead now."
 
+// returningNudge tells the model what the widget's returning-visitor greeting
+// promised: the greeting is rendered client-side, so without this the model
+// sees a conversation that starts mid-answer ("yes please") with no context.
+const returningNudge = `CONTEXT: This is a returning visitor with an OPEN previous request, and the widget greeted them with: "Welcome back - I can see you have an open request with our team. Want an update on it, or is this about something new?" Their first message answers that greeting. If they want the update, call get_my_tickets NOW - the server already knows who they are; never ask for their email first.`
+
 // finalizeNudge is injected once ENOUGH and the email are both satisfied, so
 // the model submits instead of claiming it did (Go authority, plan §5).
 const finalizeNudge = "IMPORTANT: Everything needed is captured. If the visitor has EXPLICITLY confirmed submitting (a clear yes after you asked), call finalize_lead NOW. Otherwise ask one short confirmation question - offer to add anything before you send it. Never claim the request was submitted without finalize_lead returning finalized=true."
 
-func buildSystemPrompt(state lead.SlotState) string {
+func buildSystemPrompt(state lead.SlotState, returningOpenRequest bool) string {
 	var sections []string
 	sections = append(sections, systemPrompt)
 
 	if state.Language == lead.LanguageTurkish {
 		sections = append(sections, turkishNudge)
+	}
+	if returningOpenRequest {
+		sections = append(sections, returningNudge)
 	}
 	stateJSON, err := json.Marshal(state)
 	if err == nil {

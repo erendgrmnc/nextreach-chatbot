@@ -98,6 +98,11 @@ func (o *Orchestrator) HandleMessage(ctx context.Context, conversation store.Con
 
 	emailDeclinedBefore := state.Declined[lead.SlotEmail]
 	turn := &turnContext{conversation: conversation, state: &state}
+	// The widget's returning-visitor greeting is client-rendered; on the
+	// opening turn the model must be told what the visitor is replying to.
+	if state.VisitorTurns == 1 {
+		turn.returningOpenRequest = o.hasOpenRequest(ctx, turn)
+	}
 	if err := o.runToolLoop(ctx, turn, trimHistory(history), emit); err != nil {
 		return TurnResult{}, err
 	}
@@ -149,7 +154,10 @@ type turnContext struct {
 	// lookupUsed is set when get_my_tickets ran - a status check is
 	// engagement, not an off-topic turn.
 	lookupUsed bool
-	ticketID   string
+	// returningOpenRequest marks an identified visitor answering the
+	// widget's "welcome back" greeting on their opening turn.
+	returningOpenRequest bool
+	ticketID             string
 }
 
 // turnWasOffTopic combines the model's flag with a deterministic fallback:
@@ -165,7 +173,7 @@ func turnWasOffTopic(turn *turnContext, userText string) bool {
 
 func (o *Orchestrator) runToolLoop(ctx context.Context, turn *turnContext, history []llm.Message, emit Emitter) error {
 	request := llm.Request{
-		System:   buildSystemPrompt(*turn.state),
+		System:   buildSystemPrompt(*turn.state, turn.returningOpenRequest),
 		Messages: history,
 		Tools:    toolDefinitions(),
 	}
@@ -213,7 +221,7 @@ func (o *Orchestrator) runToolLoop(ctx context.Context, turn *turnContext, histo
 			request.Messages = append(request.Messages, toolResult)
 		}
 		// State may have changed (email captured, cap spent) - rebuild the prompt.
-		request.System = buildSystemPrompt(*turn.state)
+		request.System = buildSystemPrompt(*turn.state, turn.returningOpenRequest)
 	}
 	return nil
 }
@@ -335,6 +343,26 @@ func (o *Orchestrator) executeGetMyTickets(ctx context.Context, turn *turnContex
 	}
 	encoded, _ := json.Marshal(map[string]any{"identified": true, "tickets": tickets})
 	return string(encoded)
+}
+
+// hasOpenRequest reports whether the identified visitor behind this
+// conversation has an unfinished request.
+func (o *Orchestrator) hasOpenRequest(ctx context.Context, turn *turnContext) bool {
+	entityID, identified := o.resolveVisitorEntity(ctx, turn)
+	if !identified {
+		return false
+	}
+	tickets, err := o.store.CoarseTicketsForEntity(ctx, entityID)
+	if err != nil {
+		o.logger.Error("open request lookup failed", "error", err)
+		return false
+	}
+	for _, ticket := range tickets {
+		if ticket.Status != "closed" {
+			return true
+		}
+	}
+	return false
 }
 
 func (o *Orchestrator) resolveVisitorEntity(ctx context.Context, turn *turnContext) (string, bool) {
