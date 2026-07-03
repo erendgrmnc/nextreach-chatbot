@@ -52,6 +52,23 @@ Full decision table: [`docs/plan.md` §2](./docs/plan.md).
   knows enough, whether a lead may be created, duplicate detection, blocking made-up price
   claims — is plain Go code, not model judgment.
 
+### Diagrams
+
+**System architecture** — one deployable: React SPA embedded in the Go binary, Postgres
+behind it, the LLM behind one interface:
+
+![System architecture](./docs/architecture.jpg)
+
+**Chatbot flow** — answer first, one question per turn, the email gate at the commitment
+moment, finalize in one transaction:
+
+![Chatbot flow](./docs/chatbot-flow.jpg)
+
+**Data model** — four identity layers: session (browser) → conversation (thread) → entity
+(person) → ticket (immutable snapshot):
+
+![Data model](./docs/er-diagram.jpg)
+
 ### Why Vercel (one Go container)
 
 The whole app is one Go binary embedding the built React app, serving API + static files from
@@ -192,6 +209,23 @@ Kararların tam tablosu [`docs/plan.md` §2](./docs/plan.md) içinde.
 - **Karar sunucuda, öneri modelde.** Güvenilir olması gereken her şey — botun "yeterince
   öğrendim" demesi, lead'in oluşturulup oluşturulamayacağı, mükerrer kayıt kontrolü, uydurma
   fiyat iddialarının engellenmesi — modelin insafına bırakılmamış, düz Go kodu.
+
+### Diyagramlar
+
+**Sistem mimarisi** — tek deploy birimi: Go binary'sine gömülü React SPA, arkasında
+Postgres, tek arayüzün arkasında LLM:
+
+![Sistem mimarisi](./docs/architecture.jpg)
+
+**Chatbot akışı** — önce yanıt, tur başına tek soru, taahhüt anında e-posta kapısı, tek
+transaction'da finalize:
+
+![Chatbot akışı](./docs/chatbot-flow.jpg)
+
+**Veri modeli** — dört kimlik katmanı: oturum (tarayıcı) → konuşma (thread) → entity (kişi)
+→ ticket (değişmez anlık görüntü):
+
+![Veri modeli](./docs/er-diagram.jpg)
 
 ### Neden Vercel (tek Go container'ı)
 
