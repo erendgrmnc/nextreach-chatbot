@@ -1,0 +1,304 @@
+openapi: 3.0.3
+info:
+  title: NextReach Contact Agent API
+  description: |
+    REST + SSE surface of the NextReach landing-page chatbot (see docs/plan.md §3).
+    Visitor endpoints authenticate with the httpOnly `nr_session` cookie set by
+    `POST /api/chat/sessions`; admin endpoints use a bearer token.
+  version: "1.0"
+servers:
+  - url: /
+tags:
+  - name: chat
+    description: Visitor chat widget (cookie-authenticated)
+  - name: admin
+    description: Sales triage view (bearer-authenticated)
+paths:
+  /api/health:
+    get:
+      summary: Liveness + database reachability
+      responses:
+        "200":
+          description: Healthy
+          content:
+            application/json:
+              schema: { type: object, properties: { status: { type: string, example: ok } } }
+        "503": { $ref: "#/components/responses/Error" }
+  /api/chat/sessions:
+    post:
+      tags: [chat]
+      summary: Open an anonymous session (sets the nr_session cookie)
+      responses:
+        "201":
+          description: Session and first conversation created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  session_id: { type: string, format: uuid }
+                  conversation_id: { type: string, format: uuid }
+        "429": { $ref: "#/components/responses/Error" }
+  /api/chat/sessions/{id}:
+    get:
+      tags: [chat]
+      summary: Rehydrate the widget after a refresh
+      description: |
+        Settled threads (finalized, answered support, off-topic lockdown, said
+        goodbye, idle > 30 min, or nothing captured) return a fresh conversation.
+      parameters: [{ $ref: "#/components/parameters/SessionID" }]
+      responses:
+        "200":
+          description: Current conversation and visible transcript
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  session_id: { type: string, format: uuid }
+                  conversation_id: { type: string, format: uuid }
+                  status: { type: string, enum: [active, finalized] }
+                  has_open_request:
+                    type: boolean
+                    description: True for a returning identified visitor with an unfinished request
+                  messages:
+                    type: array
+                    items: { $ref: "#/components/schemas/ChatMessage" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/chat/sessions/{id}/messages:
+    post:
+      tags: [chat]
+      summary: Send a visitor message (SSE stream response)
+      description: |
+        Responds as a Server-Sent Events stream with events `text`
+        (`{"delta"}`), `tool` (`{"name","status"}`), `done`
+        (`{"conversation_status","ticket_id"?}`) and `error`
+        (`{"code","message"}`). One turn is bounded at 2 minutes.
+      parameters: [{ $ref: "#/components/parameters/SessionID" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [content]
+              properties:
+                content: { type: string, maxLength: 900 }
+                language: { type: string, enum: [en, tr], default: en }
+      responses:
+        "200":
+          description: SSE stream (text/event-stream)
+          content:
+            text/event-stream:
+              schema: { type: string }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+  /api/chat/sessions/{id}/finalize:
+    post:
+      tags: [chat]
+      summary: Fallback form submit (used only on LLM/stream failure)
+      parameters:
+        - { $ref: "#/components/parameters/SessionID" }
+        - name: Idempotency-Key
+          in: header
+          required: false
+          schema: { type: string }
+          description: Repeating a key replays the stored response instead of creating a second ticket
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, message]
+              properties:
+                email: { type: string, format: email, maxLength: 254 }
+                message: { type: string, maxLength: 900 }
+      responses:
+        "201":
+          description: Ticket created or attached (header Idempotency-Replayed=true on replay)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ticket_id: { type: string, format: uuid }
+                  attached: { type: boolean, description: True when deduped onto an open ticket }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+  /api/admin/leads:
+    get:
+      tags: [admin]
+      summary: List leads (Today by default, score desc, Junk hidden)
+      security: [{ AdminBearer: [] }]
+      parameters:
+        - { name: tier, in: query, schema: { type: string, enum: [Hot, Warm, Cold, Junk] } }
+        - { name: intent, in: query, schema: { type: string, enum: [pricing, demo, integration, support, partnership, other] } }
+        - { name: status, in: query, schema: { type: string, enum: [new, in_review, closed] } }
+        - { name: search, in: query, schema: { type: string }, description: Case-insensitive over name, company, email and summary }
+        - { name: date, in: query, schema: { type: string, enum: [all] }, description: Omit for Today (admin timezone) }
+      responses:
+        "200":
+          description: Lead rows
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  leads:
+                    type: array
+                    items: { $ref: "#/components/schemas/LeadRow" }
+        "401": { $ref: "#/components/responses/Error" }
+  /api/admin/leads/{id}:
+    get:
+      tags: [admin]
+      summary: Lead detail with qualifiers, AI notes and transcript
+      security: [{ AdminBearer: [] }]
+      parameters: [{ $ref: "#/components/parameters/LeadID" }]
+      responses:
+        "200":
+          description: Full detail
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LeadDetail" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+    patch:
+      tags: [admin]
+      summary: Move a lead through the status workflow
+      security: [{ AdminBearer: [] }]
+      parameters: [{ $ref: "#/components/parameters/LeadID" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties:
+                status: { type: string, enum: [new, in_review, closed] }
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema: { type: object, properties: { status: { type: string } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/admin/stats:
+    get:
+      tags: [admin]
+      summary: Today's tier counts and funnel
+      security: [{ AdminBearer: [] }]
+      responses:
+        "200":
+          description: Counters
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  today_total: { type: integer, description: Today's non-Junk tickets }
+                  tier_counts:
+                    type: object
+                    additionalProperties: { type: integer }
+                  funnel:
+                    type: object
+                    additionalProperties: { type: integer }
+                    description: Today's event counts (session_created, conversation_engaged, email_captured, email_declined, finalized, fallback_used, offtopic_lockdown)
+        "401": { $ref: "#/components/responses/Error" }
+  /api/admin/entities/{id}:
+    get:
+      tags: [admin]
+      summary: One person's contact history
+      security: [{ AdminBearer: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: Entity and every request they filed
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  email: { type: string }
+                  name: { type: string }
+                  company: { type: string }
+                  first_seen: { type: string, format: date-time }
+                  tickets:
+                    type: array
+                    items: { $ref: "#/components/schemas/LeadRow" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+components:
+  securitySchemes:
+    AdminBearer:
+      type: http
+      scheme: bearer
+      description: Stub team token (env ADMIN_TOKEN)
+  parameters:
+    SessionID:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+      description: Must match the session owning the nr_session cookie
+    LeadID:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+  responses:
+    Error:
+      description: Error envelope
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              error:
+                type: object
+                properties:
+                  code: { type: string }
+                  message: { type: string }
+  schemas:
+    ChatMessage:
+      type: object
+      properties:
+        role: { type: string, enum: [user, assistant] }
+        content: { type: string }
+    LeadRow:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        entity_id: { type: string, format: uuid }
+        submitted_at: { type: string, format: date-time }
+        name: { type: string }
+        company: { type: string }
+        email: { type: string }
+        intent: { type: string }
+        urgency: { type: string }
+        tier: { type: string, enum: [Hot, Warm, Cold, Junk] }
+        score: { type: integer }
+        status: { type: string, enum: [new, in_review, closed] }
+        summary: { type: string }
+    LeadDetail:
+      type: object
+      properties:
+        lead: { $ref: "#/components/schemas/LeadRow" }
+        problem: { type: string }
+        qualifiers: { type: object }
+        suggested_reply: { type: string }
+        enrich_status: { type: string, enum: [pending, ok, needs_review] }
+        transcript:
+          type: array
+          items:
+            type: object
+            properties:
+              role: { type: string }
+              content: { type: string }
+              created_at: { type: string, format: date-time }

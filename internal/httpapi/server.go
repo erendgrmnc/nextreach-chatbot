@@ -66,6 +66,8 @@ func (s *Server) Handler() http.Handler {
 	}
 
 	mux.HandleFunc("GET /api/health", s.handleHealth)
+	mux.HandleFunc("GET /api/openapi.yaml", s.handleOpenAPISpec)
+	mux.HandleFunc("GET /api/docs", s.handleAPIDocs)
 	mux.Handle("POST /api/chat/sessions", limitChat(s.handleCreateSession))
 	mux.Handle("GET /api/chat/sessions/{id}", limitChat(s.handleGetSession))
 	mux.Handle("POST /api/chat/sessions/{id}/messages", limitChat(s.handleSendMessage))
