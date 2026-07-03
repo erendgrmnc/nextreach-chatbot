@@ -1,5 +1,6 @@
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import {
+  ApiError,
   LeadDetail,
   LeadRow,
   fetchLeadDetail,
@@ -33,6 +34,23 @@ export function Admin() {
   const [transcriptOpen, setTranscriptOpen] = useState(false);
   const [error, setError] = useState("");
 
+  // A rejected token sends the user back to the login form instead of an
+  // empty dashboard with an inline error.
+  const handleRequestError = useCallback(
+    (requestError: unknown, fallback: string) => {
+      if (requestError instanceof ApiError && requestError.status === 401) {
+        localStorage.removeItem(TOKEN_STORAGE_KEY);
+        setToken("");
+        setLeads([]);
+        setDetail(null);
+        setError(t("adminTokenInvalid"));
+        return;
+      }
+      setError(requestError instanceof Error ? requestError.message : fallback);
+    },
+    [t],
+  );
+
   const loadLeads = useCallback(async () => {
     if (!token) return;
     try {
@@ -40,11 +58,11 @@ export function Admin() {
       setLoading(true);
       setLeads(await fetchLeads(token, tierFilter, todayOnly));
     } catch (loadError) {
-      setError(loadError instanceof Error ? loadError.message : "failed to load leads");
+      handleRequestError(loadError, "failed to load leads");
     } finally {
       setLoading(false);
     }
-  }, [token, tierFilter, todayOnly]);
+  }, [token, tierFilter, todayOnly, handleRequestError]);
 
   useEffect(() => {
     void loadLeads();
@@ -107,6 +125,7 @@ export function Admin() {
     const input = (event.currentTarget as HTMLFormElement).elements.namedItem(
       "token",
     ) as HTMLInputElement;
+    setError("");
     localStorage.setItem(TOKEN_STORAGE_KEY, input.value);
     setToken(input.value);
   }
@@ -122,7 +141,7 @@ export function Admin() {
       setTranscriptOpen(false);
       setDetail(await fetchLeadDetail(token, leadId));
     } catch (detailError) {
-      setError(detailError instanceof Error ? detailError.message : "failed to load lead");
+      handleRequestError(detailError, "failed to load lead");
     }
   }
 
@@ -139,7 +158,7 @@ export function Admin() {
         setDetail({ ...detail, lead: { ...detail.lead, status } });
       }
     } catch (statusError) {
-      setError(statusError instanceof Error ? statusError.message : "failed to update status");
+      handleRequestError(statusError, "failed to update status");
     }
   }
 
@@ -153,6 +172,7 @@ export function Admin() {
           <h1>{t("adminLoginTitle")}</h1>
           <p>{t("adminLoginHint")}</p>
           <input name="token" type="password" placeholder={t("adminTokenPlaceholder")} required autoFocus />
+          {error && <p className="form-error">{error}</p>}
           <button type="submit">{t("adminEnter")}</button>
         </form>
       </div>

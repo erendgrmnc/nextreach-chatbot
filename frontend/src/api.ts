@@ -48,6 +48,16 @@ export interface LeadDetail {
 
 const SESSION_STORAGE_KEY = "nextreach.session_id";
 
+// ApiError keeps the HTTP status so callers can react to 401 vs the rest.
+export class ApiError extends Error {
+  constructor(
+    public readonly status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
 async function parseErrorBody(response: Response): Promise<string> {
   try {
     const body = await response.json();
@@ -163,7 +173,7 @@ export async function fetchLeads(token: string, tier: string, todayOnly: boolean
   if (!todayOnly) parameters.set("date", "all");
   const response = await fetch(`/api/admin/leads?${parameters}`, { headers: adminHeaders(token) });
   if (!response.ok) {
-    throw new Error(await parseErrorBody(response));
+    throw new ApiError(response.status, await parseErrorBody(response));
   }
   const body = await response.json();
   return body.leads as LeadRow[];
@@ -172,7 +182,7 @@ export async function fetchLeads(token: string, tier: string, todayOnly: boolean
 export async function fetchLeadDetail(token: string, leadId: string): Promise<LeadDetail> {
   const response = await fetch(`/api/admin/leads/${leadId}`, { headers: adminHeaders(token) });
   if (!response.ok) {
-    throw new Error(await parseErrorBody(response));
+    throw new ApiError(response.status, await parseErrorBody(response));
   }
   return (await response.json()) as LeadDetail;
 }
@@ -184,6 +194,6 @@ export async function updateLeadStatus(token: string, leadId: string, status: st
     body: JSON.stringify({ status }),
   });
   if (!response.ok) {
-    throw new Error(await parseErrorBody(response));
+    throw new ApiError(response.status, await parseErrorBody(response));
   }
 }
