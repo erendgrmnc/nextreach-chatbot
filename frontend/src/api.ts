@@ -84,37 +84,63 @@ export async function ensureSession(): Promise<SessionInfo> {
   return session;
 }
 
+// streamStallMs aborts a stream that produced no bytes for this long. The
+// server bounds a turn at 2 minutes; this fires only when that safety net
+// never reaches us (dead proxy, dropped connection), so dots can't spin forever.
+const streamStallMs = 150_000;
+
 export async function streamMessage(
   sessionId: string,
   content: string,
   language: string,
   handlers: StreamHandlers,
 ): Promise<void> {
-  const response = await fetch(`/api/chat/sessions/${sessionId}/messages`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ content, language }),
-  });
-  if (!response.ok || !response.body) {
-    handlers.onError(await parseErrorBody(response));
-    return;
-  }
+  const aborter = new AbortController();
+  let stallTimer = window.setTimeout(() => aborter.abort(), streamStallMs);
+  const resetStallTimer = () => {
+    window.clearTimeout(stallTimer);
+    stallTimer = window.setTimeout(() => aborter.abort(), streamStallMs);
+  };
 
-  const reader = response.body.getReader();
-  const decoder = new TextDecoder();
-  let buffer = "";
-
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    buffer += decoder.decode(value, { stream: true });
-
-    let separatorIndex: number;
-    while ((separatorIndex = buffer.indexOf("\n\n")) >= 0) {
-      const rawEvent = buffer.slice(0, separatorIndex);
-      buffer = buffer.slice(separatorIndex + 2);
-      dispatchSSEEvent(rawEvent, handlers);
+  try {
+    const response = await fetch(`/api/chat/sessions/${sessionId}/messages`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ content, language }),
+      signal: aborter.signal,
+    });
+    if (!response.ok || !response.body) {
+      handlers.onError(await parseErrorBody(response));
+      return;
     }
+
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      resetStallTimer();
+      buffer += decoder.decode(value, { stream: true });
+
+      let separatorIndex: number;
+      while ((separatorIndex = buffer.indexOf("\n\n")) >= 0) {
+        const rawEvent = buffer.slice(0, separatorIndex);
+        buffer = buffer.slice(separatorIndex + 2);
+        dispatchSSEEvent(rawEvent, handlers);
+      }
+    }
+  } catch (streamError) {
+    handlers.onError(
+      aborter.signal.aborted
+        ? "assistant timed out"
+        : streamError instanceof Error
+          ? streamError.message
+          : "stream failed",
+    );
+  } finally {
+    window.clearTimeout(stallTimer);
   }
 }
 
@@ -127,7 +153,12 @@ function dispatchSSEEvent(rawEvent: string, handlers: StreamHandlers): void {
   }
   if (!eventName || !data) return;
 
-  const payload = JSON.parse(data);
+  let payload;
+  try {
+    payload = JSON.parse(data);
+  } catch {
+    return; // one malformed event must not kill the whole stream
+  }
   switch (eventName) {
     case "text":
       handlers.onText(payload.delta ?? "");

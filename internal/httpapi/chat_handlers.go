@@ -1,10 +1,12 @@
 package httpapi
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"net/http"
+	"time"
 
 	"nextreach/internal/lead"
 	"nextreach/internal/orchestrator"
@@ -14,6 +16,10 @@ import (
 const (
 	sessionCookieName = "nr_session"
 	maxMessageBytes   = 4 << 10 // generous for a chat message, hostile to abuse
+	// turnTimeout bounds one visitor turn end to end. Without it, the LLM
+	// retry ladder can stretch a turn for minutes while the widget shows
+	// typing dots with no way out.
+	turnTimeout = 2 * time.Minute
 )
 
 // handleCreateSession opens an anonymous session: no modal, no email - the
@@ -109,7 +115,10 @@ func (s *Server) handleSendMessage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	result, err := s.orchestrator.HandleMessage(r.Context(), conversation, body.Content, lead.NormalizeLanguage(body.Language), stream.emit)
+	turnCtx, cancelTurn := context.WithTimeout(r.Context(), turnTimeout)
+	defer cancelTurn()
+
+	result, err := s.orchestrator.HandleMessage(turnCtx, conversation, body.Content, lead.NormalizeLanguage(body.Language), stream.emit)
 	if err != nil {
 		s.logger.Error("turn failed", "error", err, "conversation", conversation.ID)
 		// The widget's fallback form path triggers on this event (plan §5.7).
