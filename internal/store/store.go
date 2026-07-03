@@ -29,6 +29,12 @@ const (
 // thread idle longer than this reads as a new visit, not an accidental reload.
 const conversationIdleTimeout = 30 * time.Minute
 
+// Enrichment statuses (plan §5.6): pending is the column default at insert.
+const (
+	EnrichOK          = "ok"
+	EnrichNeedsReview = "needs_review"
+)
+
 // Store wraps the connection pool.
 type Store struct {
 	pool *pgxpool.Pool

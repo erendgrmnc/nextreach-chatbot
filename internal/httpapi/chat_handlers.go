@@ -167,6 +167,7 @@ func (s *Server) handleFallbackFinalize(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusInternalServerError, "internal_error", "could not submit request")
 		return
 	}
+	s.orchestrator.EnrichTicketAsync(finalizeResult.TicketID, conversation.ID, slots)
 	writeJSON(w, http.StatusCreated, map[string]any{
 		"ticket_id": finalizeResult.TicketID,
 		"attached":  finalizeResult.Attached,

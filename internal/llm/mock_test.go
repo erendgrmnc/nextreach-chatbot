@@ -2,6 +2,7 @@ package llm
 
 import (
 	"context"
+	"encoding/json"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -44,6 +45,26 @@ func TestChat_SupportTurnAnswersWithoutFollowUpQuestion(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Equal(t, supportAnswer, response.Content)
+}
+
+// Enrichment requests must get strict JSON back so the keyless demo exercises
+// the post-commit CRM-note pipeline end to end.
+func TestChat_EnrichmentRequestReturnsStrictJSON(t *testing.T) {
+	request := Request{
+		System:   "You write internal CRM notes for the NextReach sales team.",
+		Messages: []Message{{Role: RoleUser, Content: "Captured lead fields: {}\n\nTranscript:\nuser: hi"}},
+	}
+
+	response, err := NewMock().Chat(context.Background(), request)
+
+	require.NoError(t, err)
+	var note struct {
+		Summary        string `json:"summary"`
+		SuggestedReply string `json:"suggested_reply"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(response.Content), &note))
+	assert.NotEmpty(t, note.Summary)
+	assert.NotEmpty(t, note.SuggestedReply)
 }
 
 // Handing over the email is not the confirmation (plan §3): the turn that

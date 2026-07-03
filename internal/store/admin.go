@@ -97,10 +97,12 @@ type TranscriptMessage struct {
 
 // LeadDetail is the admin drawer payload.
 type LeadDetail struct {
-	Lead       LeadRow             `json:"lead"`
-	Problem    string              `json:"problem"`
-	Qualifiers json.RawMessage     `json:"qualifiers"`
-	Transcript []TranscriptMessage `json:"transcript"`
+	Lead           LeadRow             `json:"lead"`
+	Problem        string              `json:"problem"`
+	Qualifiers     json.RawMessage     `json:"qualifiers"`
+	SuggestedReply string              `json:"suggested_reply"`
+	EnrichStatus   string              `json:"enrich_status"`
+	Transcript     []TranscriptMessage `json:"transcript"`
 }
 
 // GetLeadDetail loads one ticket with its qualifier snapshot and transcript.
@@ -108,13 +110,14 @@ func (s *Store) GetLeadDetail(ctx context.Context, ticketID string) (LeadDetail,
 	var detail LeadDetail
 	row := s.pool.QueryRow(ctx,
 		`SELECT cr.id, cr.created_at, e.name, e.company, e.email, cr.intent, cr.urgency,
-		        cr.tier, cr.score, cr.status, cr.summary, cr.problem, cr.qualifiers
+		        cr.tier, cr.score, cr.status, cr.summary, cr.problem, cr.qualifiers,
+		        COALESCE(cr.suggested_reply, ''), cr.enrich_status
 		   FROM contact_requests cr JOIN entities e ON e.id = cr.entity_id
 		  WHERE cr.id = $1`, ticketID)
 	if err := row.Scan(&detail.Lead.ID, &detail.Lead.SubmittedAt, &detail.Lead.Name,
 		&detail.Lead.Company, &detail.Lead.Email, &detail.Lead.Intent, &detail.Lead.Urgency,
 		&detail.Lead.Tier, &detail.Lead.Score, &detail.Lead.Status, &detail.Lead.Summary,
-		&detail.Problem, &detail.Qualifiers); err != nil {
+		&detail.Problem, &detail.Qualifiers, &detail.SuggestedReply, &detail.EnrichStatus); err != nil {
 		return LeadDetail{}, fmt.Errorf("loading lead detail: %w", err)
 	}
 
@@ -138,6 +141,31 @@ func (s *Store) GetLeadDetail(ctx context.Context, ticketID string) (LeadDetail,
 		detail.Transcript = append(detail.Transcript, message)
 	}
 	return detail, rows.Err()
+}
+
+// SaveEnrichment writes the post-commit LLM note onto the ticket (plan §5.6),
+// replacing the deterministic P1 summary with the rep-facing one.
+func (s *Store) SaveEnrichment(ctx context.Context, ticketID, summary, suggestedReply string) error {
+	_, err := s.pool.Exec(ctx,
+		`UPDATE contact_requests
+		    SET summary = $1, suggested_reply = $2, enrich_status = $3, updated_at = now()
+		  WHERE id = $4`, summary, suggestedReply, EnrichOK, ticketID)
+	if err != nil {
+		return fmt.Errorf("saving enrichment: %w", err)
+	}
+	return nil
+}
+
+// MarkEnrichNeedsReview downgrades a ticket whose enrichment failed - the
+// deterministic summary stays, the rep just gets no AI note.
+func (s *Store) MarkEnrichNeedsReview(ctx context.Context, ticketID string) error {
+	_, err := s.pool.Exec(ctx,
+		`UPDATE contact_requests SET enrich_status = $1, updated_at = now() WHERE id = $2`,
+		EnrichNeedsReview, ticketID)
+	if err != nil {
+		return fmt.Errorf("marking enrichment for review: %w", err)
+	}
+	return nil
 }
 
 // UpdateLeadStatus moves a ticket through the status workflow.

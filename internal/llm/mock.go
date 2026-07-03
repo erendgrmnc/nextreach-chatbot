@@ -23,6 +23,10 @@ func (m *MockProvider) Name() string { return "mock" }
 // scripted adapter knows which locale to speak.
 const turkishMarker = "Respond in Turkish"
 
+// enrichMarker matches the orchestrator's enrichment prompt, so the keyless
+// adapter exercises the post-commit CRM-note pipeline too.
+const enrichMarker = "internal CRM notes"
+
 var mockEmailPattern = regexp.MustCompile(`[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}`)
 
 // mockIntentPriority fixes the match order when a message hits several
@@ -41,12 +45,14 @@ var mockIntentKeywords = map[string][]string{
 
 // mockLocale holds the scripted copy for one language.
 type mockLocale struct {
-	questions map[string]string
-	ack       string
-	done      string
-	almost    string
-	abstain   string
-	confirm   string
+	questions     map[string]string
+	ack           string
+	done          string
+	almost        string
+	abstain       string
+	confirm       string
+	enrichSummary string
+	enrichReply   string
 }
 
 var mockLocales = map[string]mockLocale{
@@ -63,7 +69,9 @@ var mockLocales = map[string]mockLocale{
 		done:    "All set - I've passed this to our team and they'll reach out shortly. Thanks for the chat!",
 		almost:  "Almost there - ",
 		abstain: "I don't want to guess on that - I'll flag it for the team to answer directly.",
-		confirm: "Got everything, thanks! Would you like to add anything before I send this to our team, or shall I submit it now?",
+		confirm:       "Got everything, thanks! Would you like to add anything before I send this to our team, or shall I submit it now?",
+		enrichSummary: "The visitor described their store and asked how NextReach fits their sales-data needs; details are in the transcript. Next step: reply by email and offer a 30-minute demo tailored to their setup.",
+		enrichReply:   "Hi! Thanks for chatting with Nex about NextReach. Based on what you shared, our dashboards can help you read your sales data and plan growth. Would a 30-minute demo tailored to your store work for you this week? [REP NAME]",
 	},
 	"tr": {
 		questions: map[string]string{
@@ -78,7 +86,9 @@ var mockLocales = map[string]mockLocale{
 		done:    "Harika - talebinizi ekibimize ilettim, kısa süre içinde size ulaşacaklar. Görüşmek üzere!",
 		almost:  "Neredeyse tamam - ",
 		abstain: "Bu konuda tahmin yürütmek istemem - ekibimize iletiyorum, size doğrudan yanıt verecekler.",
-		confirm: "Her şey tamam, teşekkürler! Ekibimize göndermeden önce eklemek istediğiniz bir şey var mı, yoksa hemen ileteyim mi?",
+		confirm:       "Her şey tamam, teşekkürler! Ekibimize göndermeden önce eklemek istediğiniz bir şey var mı, yoksa hemen ileteyim mi?",
+		enrichSummary: "Ziyaretçi mağazasını anlattı ve NextReach'in satış verisi ihtiyaçlarına uyup uymadığını sordu; ayrıntılar konuşma dökümünde. Sonraki adım: e-postayla dönüş yapıp kurulumlarına özel 30 dakikalık bir demo önermek.",
+		enrichReply:   "Merhaba! NextReach hakkında Nex ile sohbet ettiğiniz için teşekkürler. Paylaştıklarınıza göre panolarımız satış verilerinizi okumanıza ve büyümeyi planlamanıza yardımcı olabilir. Bu hafta mağazanıza özel 30 dakikalık bir demo uygun olur mu? [REP NAME]",
 	},
 }
 
@@ -106,6 +116,13 @@ type finalizeEcho struct {
 // Chat advances the scripted conversation one provider round-trip at a time.
 func (m *MockProvider) Chat(_ context.Context, request Request) (Response, error) {
 	locale := localeFor(request)
+	if strings.Contains(request.System, enrichMarker) {
+		encoded, _ := json.Marshal(map[string]string{
+			"summary":         locale.enrichSummary,
+			"suggested_reply": locale.enrichReply,
+		})
+		return Response{Content: string(encoded)}, nil
+	}
 	lastUser := lastMessageOfRole(request.Messages, RoleUser)
 	turnResults := toolResultsSinceLastUser(request.Messages)
 

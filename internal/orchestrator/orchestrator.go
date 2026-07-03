@@ -243,6 +243,7 @@ func (o *Orchestrator) executeFinalize(ctx context.Context, turn *turnContext) s
 	}
 
 	turn.ticketID = finalizeResult.TicketID
+	o.EnrichTicketAsync(finalizeResult.TicketID, turn.conversation.ID, *state)
 	encoded, _ := json.Marshal(map[string]any{
 		"finalized": true,
 		"ticket_id": finalizeResult.TicketID,
