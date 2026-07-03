@@ -78,10 +78,12 @@ URLs, secrets scoped per environment.
 ## What was cut, and what I would add with more time
 
 Shipped and verified: the full chat-to-lead pipeline (slot capture, email gate with explicit
-confirmation, one-transaction finalize with 7-day dedup, deterministic scoring), the admin
-roster (search, filters, sorting, drawer, status workflow), EN/TR support, the keyless mock,
-security hardening (required admin token, constant-time auth, trusted-proxy rate limiting,
-conversation caps, security headers, nonroot distroless image).
+confirmation, one-transaction finalize with 7-day dedup, deterministic scoring), post-commit
+LLM enrichment (rep-facing summary + suggested reply per ticket, degrading to `needs_review`
+on failure), the admin roster (search, filters, sorting, drawer with transcript modal, status
+workflow), EN/TR support, the keyless mock, security hardening (required admin token,
+constant-time auth, trusted-proxy rate limiting, conversation caps, security headers, nonroot
+distroless image).
 
 Deliberately out of the clock, in rough priority order:
 
@@ -90,8 +92,6 @@ Deliberately out of the clock, in rough priority order:
   `kb_documents` (already seeded with alias keywords) and the `docs/kb` content come next.
 - **`get_my_tickets`** and the returning-visitor greeting (coarse status only until email
   verification exists).
-- **LLM enrichment after commit**: AI summary and suggested reply per ticket; a lead with no
-  AI summary is still a lead.
 - **Email magic-link verification**, which also unlocks safer identity merging (today an
   unverified email can attach a conversation to an existing ticket).
 - **Admin extras**: intent/status/date filters server-side, counters and funnel stats.
@@ -240,10 +240,12 @@ URL'i, ortam başına secret yönetimi.
 ## 6 saatte yapamadıklarım, daha fazla zamanla eklerdim
 
 Tamamlanan ve doğrulanan: sohbetten talebe uçtan uca hat (slot yakalama, açık onaylı e-posta
-kapısı, 7 günlük dedup'lı tek-transaction finalize, deterministik puanlama), admin roster'ı
-(arama, filtreler, sıralama, detay çekmecesi, durum akışı), EN/TR desteği, anahtarsız mock,
-güvenlik sıkılaştırması (zorunlu admin token, sabit-zamanlı doğrulama, güvenilir-proxy'ye
-duyarlı rate limiting, konuşma sınırları, güvenlik başlıkları, nonroot distroless imaj).
+kapısı, 7 günlük dedup'lı tek-transaction finalize, deterministik puanlama), commit sonrası
+LLM zenginleştirme (bilet başına satışçıya dönük özet + önerilen yanıt; hata durumunda
+`needs_review` olarak düşer), admin roster'ı (arama, filtreler, sıralama, konuşma dökümü
+modallı detay çekmecesi, durum akışı), EN/TR desteği, anahtarsız mock, güvenlik
+sıkılaştırması (zorunlu admin token, sabit-zamanlı doğrulama, güvenilir-proxy'ye duyarlı rate
+limiting, konuşma sınırları, güvenlik başlıkları, nonroot distroless imaj).
 
 Bilinçli olarak saat dışında bırakılanlar, kabaca öncelik sırasıyla:
 
@@ -252,8 +254,6 @@ Bilinçli olarak saat dışında bırakılanlar, kabaca öncelik sırasıyla:
   `kb_documents` üzerinde `tsvector` araması ve `docs/kb` içeriği var.
 - **`get_my_tickets`** ve geri dönen ziyaretçi karşılaması (e-posta doğrulaması gelene kadar
   yalnızca kaba durum bilgisi).
-- **Commit sonrası LLM zenginleştirme**: bilet başına AI özeti ve önerilen yanıt; AI özeti
-  olmayan talep yine de taleptir.
 - **E-posta magic-link doğrulaması**; bugün doğrulanmamış bir e-posta mevcut bir bilete
   konuşma ekleyebiliyor, doğrulama bunu da güvenli kılar.
 - **Admin ekstraları**: sunucu tarafında intent/durum/tarih filtreleri, sayaçlar ve funnel
