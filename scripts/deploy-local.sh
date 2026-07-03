@@ -64,6 +64,7 @@ docker run -d --name "$APP_CONTAINER" --network "$NETWORK" \
   ${LLM_API_KEY:+-e LLM_API_KEY="$LLM_API_KEY"} \
   ${LLM_BASE_URL:+-e LLM_BASE_URL="$LLM_BASE_URL"} \
   ${LLM_MODEL:+-e LLM_MODEL="$LLM_MODEL"} \
+  ${LLM_REASONING_FORMAT:+-e LLM_REASONING_FORMAT="$LLM_REASONING_FORMAT"} \
   "$APP_IMAGE" >/dev/null
 
 printf ">> Waiting for health"

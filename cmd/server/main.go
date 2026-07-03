@@ -118,7 +118,8 @@ func buildProvider(logger *slog.Logger) llm.Provider {
 	}
 	baseURL := envOrDefault("LLM_BASE_URL", defaultLLMBaseURL)
 	model := envOrDefault("LLM_MODEL", defaultLLMModel)
-	return llm.NewOpenAI(baseURL, model, apiKey)
+	return llm.NewOpenAI(baseURL, model, apiKey).
+		WithReasoningFormat(os.Getenv("LLM_REASONING_FORMAT"))
 }
 
 func connectWithRetry(databaseURL string, logger *slog.Logger) (*pgxpool.Pool, error) {

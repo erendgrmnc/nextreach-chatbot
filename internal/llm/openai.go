@@ -7,7 +7,9 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"regexp"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -31,6 +33,16 @@ type OpenAIProvider struct {
 	apiKey       string
 	httpClient   *http.Client
 	retryBackoff time.Duration
+	// reasoningFormat is a Groq extension for reasoning models (gpt-oss,
+	// qwen3): "hidden" keeps the thinking channel out of the visible reply.
+	reasoningFormat string
+}
+
+// WithReasoningFormat sets the Groq reasoning_format request field; empty
+// omits it (required for endpoints that reject unknown parameters).
+func (p *OpenAIProvider) WithReasoningFormat(format string) *OpenAIProvider {
+	p.reasoningFormat = format
+	return p
 }
 
 // NewOpenAI builds a provider for the configured endpoint.
@@ -74,10 +86,11 @@ type openAITool struct {
 }
 
 type openAIRequest struct {
-	Model       string          `json:"model"`
-	Temperature float64         `json:"temperature"`
-	Messages    []openAIMessage `json:"messages"`
-	Tools       []openAITool    `json:"tools,omitempty"`
+	Model           string          `json:"model"`
+	Temperature     float64         `json:"temperature"`
+	ReasoningFormat string          `json:"reasoning_format,omitempty"`
+	Messages        []openAIMessage `json:"messages"`
+	Tools           []openAITool    `json:"tools,omitempty"`
 }
 
 type openAIResponse struct {
@@ -173,7 +186,7 @@ func parseRetryAfter(headerValue string) time.Duration {
 }
 
 func (p *OpenAIProvider) buildWireRequest(request Request) openAIRequest {
-	wire := openAIRequest{Model: p.model, Temperature: chatTemperature}
+	wire := openAIRequest{Model: p.model, Temperature: chatTemperature, ReasoningFormat: p.reasoningFormat}
 
 	if request.System != "" {
 		wire.Messages = append(wire.Messages, openAIMessage{Role: RoleSystem, Content: request.System})
@@ -209,8 +222,11 @@ func encodeWireMessage(message Message) openAIMessage {
 	return wire
 }
 
+// thinkBlockPattern matches inline reasoning some models leak into content.
+var thinkBlockPattern = regexp.MustCompile(`(?s)<think>.*?</think>\s*`)
+
 func decodeWireMessage(wire openAIMessage) Response {
-	response := Response{Content: wire.Content}
+	response := Response{Content: strings.TrimSpace(thinkBlockPattern.ReplaceAllString(wire.Content, ""))}
 	for _, wireCall := range wire.ToolCalls {
 		response.ToolCalls = append(response.ToolCalls, ToolCall{
 			ID:   wireCall.ID,
