@@ -1,0 +1,187 @@
+// API client for the Go backend. The chat stream follows the plan §3 SSE
+// contract; POST bodies rule out EventSource, so we parse the stream from
+// fetch + ReadableStream.
+
+export type ChatRole = "user" | "assistant";
+
+export interface ChatMessage {
+  role: ChatRole;
+  content: string;
+}
+
+export interface SessionInfo {
+  session_id: string;
+  conversation_id: string;
+  status?: string;
+  messages?: ChatMessage[];
+}
+
+export interface StreamHandlers {
+  onText: (delta: string) => void;
+  onTool: (name: string, status: "start" | "done") => void;
+  onDone: (conversationStatus: string, ticketId?: string) => void;
+  onError: (message: string) => void;
+}
+
+export interface LeadRow {
+  id: string;
+  submitted_at: string;
+  name: string;
+  company: string;
+  email: string;
+  intent: string;
+  urgency: string;
+  tier: string;
+  score: number;
+  status: string;
+  summary: string;
+}
+
+export interface LeadDetail {
+  lead: LeadRow;
+  problem: string;
+  qualifiers: Record<string, unknown>;
+  transcript: { role: string; content: string; created_at: string }[];
+}
+
+const SESSION_STORAGE_KEY = "nextreach.session_id";
+
+async function parseErrorBody(response: Response): Promise<string> {
+  try {
+    const body = await response.json();
+    return body?.error?.message ?? response.statusText;
+  } catch {
+    return response.statusText;
+  }
+}
+
+export async function ensureSession(): Promise<SessionInfo> {
+  const storedId = localStorage.getItem(SESSION_STORAGE_KEY);
+  if (storedId) {
+    const response = await fetch(`/api/chat/sessions/${storedId}`);
+    if (response.ok) {
+      return (await response.json()) as SessionInfo;
+    }
+  }
+  const created = await fetch("/api/chat/sessions", { method: "POST" });
+  if (!created.ok) {
+    throw new Error(await parseErrorBody(created));
+  }
+  const session = (await created.json()) as SessionInfo;
+  localStorage.setItem(SESSION_STORAGE_KEY, session.session_id);
+  return session;
+}
+
+export async function streamMessage(
+  sessionId: string,
+  content: string,
+  language: string,
+  handlers: StreamHandlers,
+): Promise<void> {
+  const response = await fetch(`/api/chat/sessions/${sessionId}/messages`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ content, language }),
+  });
+  if (!response.ok || !response.body) {
+    handlers.onError(await parseErrorBody(response));
+    return;
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+
+    let separatorIndex: number;
+    while ((separatorIndex = buffer.indexOf("\n\n")) >= 0) {
+      const rawEvent = buffer.slice(0, separatorIndex);
+      buffer = buffer.slice(separatorIndex + 2);
+      dispatchSSEEvent(rawEvent, handlers);
+    }
+  }
+}
+
+function dispatchSSEEvent(rawEvent: string, handlers: StreamHandlers): void {
+  let eventName = "";
+  let data = "";
+  for (const line of rawEvent.split("\n")) {
+    if (line.startsWith("event: ")) eventName = line.slice(7).trim();
+    if (line.startsWith("data: ")) data = line.slice(6);
+  }
+  if (!eventName || !data) return;
+
+  const payload = JSON.parse(data);
+  switch (eventName) {
+    case "text":
+      handlers.onText(payload.delta ?? "");
+      break;
+    case "tool":
+      handlers.onTool(payload.name ?? "", payload.status ?? "start");
+      break;
+    case "done":
+      handlers.onDone(payload.conversation_status ?? "active", payload.ticket_id);
+      break;
+    case "error":
+      handlers.onError(payload.message ?? "assistant unavailable");
+      break;
+  }
+}
+
+export async function submitFallbackForm(
+  sessionId: string,
+  email: string,
+  message: string,
+): Promise<string> {
+  const response = await fetch(`/api/chat/sessions/${sessionId}/finalize`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email, message }),
+  });
+  if (!response.ok) {
+    throw new Error(await parseErrorBody(response));
+  }
+  const body = await response.json();
+  return body.ticket_id as string;
+}
+
+// --- Admin ---
+
+function adminHeaders(token: string): HeadersInit {
+  return { Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
+}
+
+export async function fetchLeads(token: string, tier: string, todayOnly: boolean): Promise<LeadRow[]> {
+  const parameters = new URLSearchParams();
+  if (tier) parameters.set("tier", tier);
+  if (!todayOnly) parameters.set("date", "all");
+  const response = await fetch(`/api/admin/leads?${parameters}`, { headers: adminHeaders(token) });
+  if (!response.ok) {
+    throw new Error(await parseErrorBody(response));
+  }
+  const body = await response.json();
+  return body.leads as LeadRow[];
+}
+
+export async function fetchLeadDetail(token: string, leadId: string): Promise<LeadDetail> {
+  const response = await fetch(`/api/admin/leads/${leadId}`, { headers: adminHeaders(token) });
+  if (!response.ok) {
+    throw new Error(await parseErrorBody(response));
+  }
+  return (await response.json()) as LeadDetail;
+}
+
+export async function updateLeadStatus(token: string, leadId: string, status: string): Promise<void> {
+  const response = await fetch(`/api/admin/leads/${leadId}`, {
+    method: "PATCH",
+    headers: adminHeaders(token),
+    body: JSON.stringify({ status }),
+  });
+  if (!response.ok) {
+    throw new Error(await parseErrorBody(response));
+  }
+}
