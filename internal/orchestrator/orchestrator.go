@@ -392,7 +392,7 @@ func (o *Orchestrator) hydrateStateFromEntity(ctx context.Context, state *lead.S
 		return
 	}
 	if state.Email == "" {
-		state.Email = entity.Email // email always yields to a stated one (Merge rule)
+		state.Prefill(lead.SlotEmail, entity.Email) // stale once a new company is stated
 	}
 	if state.Name == "" {
 		state.Prefill(lead.SlotName, entity.Name)

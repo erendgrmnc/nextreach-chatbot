@@ -56,6 +56,39 @@ func TestMerge_PrefilledValuesYieldToStatedOnes(t *testing.T) {
 	assert.NotContains(t, state.MissingSlots(), SlotName)
 }
 
+// When the visitor declares a DIFFERENT company than the pre-filled profile,
+// the pre-filled email belongs to the old identity and must be re-asked.
+func TestMerge_NewCompanyInvalidatesPrefilledEmail(t *testing.T) {
+	state := SlotState{}
+	state.Prefill(SlotEmail, "old@oldcorp.com")
+	state.Prefill(SlotCompany, "Old Corp")
+
+	state.Merge(Update{Company: "New Ventures"})
+
+	assert.Empty(t, state.Email, "stale profile email must be cleared")
+	assert.Contains(t, state.MissingSlots(), SlotEmail)
+}
+
+func TestMerge_SameCompanyKeepsPrefilledEmail(t *testing.T) {
+	state := SlotState{}
+	state.Prefill(SlotEmail, "owner@corp.com")
+	state.Prefill(SlotCompany, "Corp")
+
+	state.Merge(Update{Company: "  corp "})
+
+	assert.Equal(t, "owner@corp.com", state.Email)
+}
+
+func TestMerge_StatedEmailSurvivesCompanyChange(t *testing.T) {
+	state := SlotState{}
+	state.Prefill(SlotCompany, "Old Corp")
+	state.Merge(Update{Email: "me@newco.com"})
+
+	state.Merge(Update{Company: "New Co"})
+
+	assert.Equal(t, "me@newco.com", state.Email, "an email stated in-conversation is current")
+}
+
 func TestMentionsProduct(t *testing.T) {
 	testCases := []struct {
 		name string

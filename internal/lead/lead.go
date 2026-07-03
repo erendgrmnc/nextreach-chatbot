@@ -127,6 +127,8 @@ func (s *SlotState) Prefill(slot, value string) {
 		s.Company = value
 	case SlotCompanySize:
 		s.CompanySize = value
+	case SlotEmail:
+		s.Email = value
 	default:
 		return
 	}
@@ -198,7 +200,18 @@ func (s *SlotState) Merge(update Update) MergeResult {
 		}
 	}
 	setIfEmpty(SlotProblem, &s.Problem, update.Problem)
+
+	previousCompany := s.Company
+	companyWasPrefilled := s.Prefilled[SlotCompany]
 	setIfEmpty(SlotCompany, &s.Company, update.Company)
+	// A stated company that replaces the pre-filled one means a different
+	// identity: a pre-filled email belongs to the OLD company and must be
+	// re-asked; an email stated in this conversation is current and stays.
+	if companyWasPrefilled && s.Prefilled[SlotEmail] &&
+		!strings.EqualFold(strings.TrimSpace(previousCompany), s.Company) {
+		s.Email = ""
+		delete(s.Prefilled, SlotEmail)
+	}
 	setIfEmpty(SlotCompanySize, &s.CompanySize, update.CompanySize)
 	if update.Urgency != "" {
 		if ValidUrgency(update.Urgency) {
@@ -212,6 +225,7 @@ func (s *SlotState) Merge(update Update) MergeResult {
 	if update.Email != "" {
 		if ValidEmail(update.Email) {
 			s.Email = strings.ToLower(strings.TrimSpace(update.Email))
+			delete(s.Prefilled, SlotEmail) // stated in-conversation: current identity
 			result.Applied = append(result.Applied, SlotEmail)
 		} else {
 			result.Rejected = append(result.Rejected, SlotEmail)
