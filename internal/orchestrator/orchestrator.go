@@ -376,30 +376,33 @@ func (o *Orchestrator) hydrateStateFromEntity(ctx context.Context, state *lead.S
 		return
 	}
 	if state.Email == "" {
-		state.Email = entity.Email
+		state.Email = entity.Email // email always yields to a stated one (Merge rule)
 	}
 	if state.Name == "" {
-		state.Name = entity.Name
+		state.Prefill(lead.SlotName, entity.Name)
 	}
 	if state.Company == "" {
-		state.Company = entity.Company
+		state.Prefill(lead.SlotCompany, entity.Company)
 	}
 	if state.CompanySize == "" {
-		state.CompanySize = entity.CompanySize
+		state.Prefill(lead.SlotCompanySize, entity.CompanySize)
 	}
 }
 
 func (o *Orchestrator) resolveVisitorEntity(ctx context.Context, turn *turnContext) (string, bool) {
+	// The email stated in THIS conversation is the most current identity
+	// claim - a returning visitor may be writing for a different company
+	// than the one bound to their browser session.
+	if lead.ValidEmail(turn.state.Email) {
+		if entityID, exists, err := o.store.EntityIDByEmail(ctx, turn.state.Email); err == nil && exists {
+			return entityID, true
+		}
+	}
 	if turn.conversation.EntityID != nil {
 		return *turn.conversation.EntityID, true
 	}
 	if entityID, bound, err := o.store.EntityIDForSession(ctx, turn.conversation.SessionID); err == nil && bound {
 		return entityID, true
-	}
-	if lead.ValidEmail(turn.state.Email) {
-		if entityID, exists, err := o.store.EntityIDByEmail(ctx, turn.state.Email); err == nil && exists {
-			return entityID, true
-		}
 	}
 	return "", false
 }

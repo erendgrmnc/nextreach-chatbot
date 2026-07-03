@@ -32,6 +32,30 @@ func TestOffTopicLockdown(t *testing.T) {
 	assert.True(t, SlotState{OffTopicStreak: 3}.OffTopicLockdown())
 }
 
+// A returning visitor writing for a DIFFERENT company must be able to
+// override profile values hydrated from their stored entity; values they
+// stated in-conversation stay protected as before.
+func TestMerge_PrefilledValuesYieldToStatedOnes(t *testing.T) {
+	state := SlotState{}
+	state.Prefill(SlotCompany, "Old Corp")
+	state.Prefill(SlotName, "Ada")
+
+	result := state.Merge(Update{Company: "New Ventures"})
+
+	assert.Contains(t, result.Applied, SlotCompany)
+	assert.Equal(t, "New Ventures", state.Company)
+	assert.False(t, state.Prefilled[SlotCompany], "stated value is no longer profile data")
+
+	// A later extraction must NOT overwrite the stated company again.
+	second := state.Merge(Update{Company: "Third Co"})
+	assert.Contains(t, second.Rejected, SlotCompany)
+	assert.Equal(t, "New Ventures", state.Company)
+
+	// Untouched prefills keep suppressing the ask but stay overridable.
+	assert.Equal(t, "Ada", state.Name)
+	assert.NotContains(t, state.MissingSlots(), SlotName)
+}
+
 func TestMentionsProduct(t *testing.T) {
 	testCases := []struct {
 		name string

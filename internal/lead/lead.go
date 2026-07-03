@@ -105,6 +105,32 @@ type SlotState struct {
 	// Concluded marks that the visitor said they were done; a concluded
 	// thread restarts fresh on the next visit instead of resuming.
 	Concluded bool `json:"concluded,omitempty"`
+	// Prefilled marks slots hydrated from the stored entity profile rather
+	// than stated in this conversation: they suppress re-asking but yield to
+	// anything the visitor actually says (a returning visitor may be writing
+	// for a different company).
+	Prefilled map[string]bool `json:"prefilled,omitempty"`
+}
+
+// Prefill sets a slot from the stored profile, marking it overridable.
+func (s *SlotState) Prefill(slot, value string) {
+	if value == "" {
+		return
+	}
+	if s.Prefilled == nil {
+		s.Prefilled = map[string]bool{}
+	}
+	switch slot {
+	case SlotName:
+		s.Name = value
+	case SlotCompany:
+		s.Company = value
+	case SlotCompanySize:
+		s.CompanySize = value
+	default:
+		return
+	}
+	s.Prefilled[slot] = true
 }
 
 // HasCapture reports whether the conversation holds any lead progress worth
@@ -153,10 +179,13 @@ func (s *SlotState) Merge(update Update) MergeResult {
 		if value == "" {
 			return
 		}
-		if *target != "" {
+		// Profile-hydrated values yield to what the visitor states here;
+		// conversation-stated values stay protected.
+		if *target != "" && !s.Prefilled[slot] {
 			result.Rejected = append(result.Rejected, slot)
 			return
 		}
+		delete(s.Prefilled, slot)
 		*target = strings.TrimSpace(value)
 		result.Applied = append(result.Applied, slot)
 	}
