@@ -85,18 +85,26 @@ workflow), EN/TR support, the keyless mock, security hardening (required admin t
 constant-time auth, trusted-proxy rate limiting, conversation caps, security headers, nonroot
 distroless image).
 
-Deliberately out of the clock, in rough priority order:
+Deliberately out of the 6h clock — and since delivered in the out-of-clock roadmap phase
+(commit history shows the boundary):
 
-- **Vercel deployment** (the Dockerfile is ready and runs locally; the live URL is pending).
-- **Full-text KB search**: P1 ships intent-keyed answer templates only; `tsvector` search over
-  `kb_documents` (already seeded with alias keywords) and the `docs/kb` content come next.
-- **`get_my_tickets`** and the returning-visitor greeting (coarse status only until email
-  verification exists).
+- **Vercel deployment** — live at the URL above (Dockerfile container + Neon via the
+  Vercel Marketplace).
+- **Full-text KB search** — language-aware `tsvector` over 50 chunks from `docs/kb`, rank
+  abstention, `pg_trgm` paraphrase/typo fallback, threshold pinned against a labeled
+  should-answer/should-abstain set.
+- **`get_my_tickets`** + returning-visitor greeting (coarse status only; identity resolved
+  server-side, pre-filled for returning visitors).
+- **Admin extras** — server-side intent/status/search filters, `/api/admin/stats` funnel,
+  entity contact history; **funnel events**; **Idempotency-Key** on the fallback finalize;
+  **OpenAPI docs** at `/api/docs`.
+- **Test depth** — Vitest+RTL unit tests, a Go integration suite (finalize race, email
+  collision, SSE, KB labeled set) against an ephemeral Postgres, Playwright E2E.
+
+Still open, in rough priority order:
+
 - **Email magic-link verification**, which also unlocks safer identity merging (today an
   unverified email can attach a conversation to an existing ticket).
-- **Admin extras**: intent/status/date filters server-side, counters and funnel stats.
-- **Test depth**: integration tests via testcontainers (finalize race, email collisions, SSE
-  handler), React tests (Vitest/RTL/MSW), Playwright E2E.
 - **pgvector hybrid RAG** once the KB outgrows a few hundred documents or paraphrase misses
   show up in abstention logs; embedding-based dedup after that.
 - **Turnstile** (CAPTCHA) as the next anti-abuse rung, plus HMAC for IP hashes and a forced
@@ -247,19 +255,26 @@ modallı detay çekmecesi, durum akışı), EN/TR desteği, anahtarsız mock, g�
 sıkılaştırması (zorunlu admin token, sabit-zamanlı doğrulama, güvenilir-proxy'ye duyarlı rate
 limiting, konuşma sınırları, güvenlik başlıkları, nonroot distroless imaj).
 
-Bilinçli olarak saat dışında bırakılanlar, kabaca öncelik sırasıyla:
+Bilinçli olarak 6 saatlik sürenin dışında bırakılanlar — ve sonrasında saat dışı yol haritası
+aşamasında teslim edilenler (sınır commit geçmişinde görünür):
 
-- **Vercel dağıtımı** (Dockerfile hazır ve lokalde çalışıyor; canlı URL bekliyor).
-- **Tam metin KB araması**: P1 yalnızca intent'e bağlı yanıt şablonlarını içerir; sırada
-  `kb_documents` üzerinde `tsvector` araması ve `docs/kb` içeriği var.
-- **`get_my_tickets`** ve geri dönen ziyaretçi karşılaması (e-posta doğrulaması gelene kadar
-  yalnızca kaba durum bilgisi).
+- **Vercel dağıtımı** — yukarıdaki adreste canlı (Dockerfile container'ı + Vercel
+  Marketplace üzerinden Neon).
+- **Tam metin KB araması** — `docs/kb` içeriğinden 50 parça üzerinde dile duyarlı
+  `tsvector`, rank eşiğiyle abstention, `pg_trgm` paraphrase/yazım hatası yedeği;
+  eşik etiketli bir yanıtla/çekimser-kal setiyle sabitlendi.
+- **`get_my_tickets`** + geri dönen ziyaretçi karşılaması (yalnızca kaba durum; kimlik
+  sunucu tarafında çözülür, geri dönen ziyaretçi için önceden doldurulur).
+- **Admin ekstraları** — sunucu tarafı intent/durum/arama filtreleri, `/api/admin/stats`
+  funnel'ı, kişi geçmişi; **funnel olayları**; yedek formda **Idempotency-Key**;
+  `/api/docs` adresinde **OpenAPI dokümanı**.
+- **Test derinliği** — Vitest+RTL birim testleri, geçici Postgres'e karşı Go entegrasyon
+  paketi (finalize yarışı, e-posta çakışması, SSE, etiketli KB seti), Playwright E2E.
+
+Hâlâ açık olanlar, kabaca öncelik sırasıyla:
+
 - **E-posta magic-link doğrulaması**; bugün doğrulanmamış bir e-posta mevcut bir bilete
   konuşma ekleyebiliyor, doğrulama bunu da güvenli kılar.
-- **Admin ekstraları**: sunucu tarafında intent/durum/tarih filtreleri, sayaçlar ve funnel
-  istatistikleri.
-- **Test derinliği**: testcontainers ile entegrasyon testleri (finalize yarışı, e-posta
-  çakışmaları, SSE handler'ı), React testleri (Vitest/RTL/MSW), Playwright E2E.
 - **pgvector hibrit RAG**, KB birkaç yüz dokümanı aştığında veya abstention loglarında
   paraphrase kaçakları görüldüğünde; sonrasında embedding tabanlı dedup.
 - **Turnstile** (CAPTCHA) bir sonraki anti-abuse basamağı; ayrıca IP hash'leri için HMAC ve
