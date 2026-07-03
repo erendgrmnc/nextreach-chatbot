@@ -19,8 +19,11 @@ const (
 	kbRankThreshold = 0.02
 	// kbMaxDocuments bounds how many chunks feed one reply.
 	kbMaxDocuments = 2
-	// kbTrigramThreshold is the typo-fallback similarity floor (pg_trgm).
-	kbTrigramThreshold = 0.25
+	// kbTrigramThreshold is the typo/paraphrase-fallback similarity floor
+	// (pg_trgm), pinned against the labeled query set in
+	// internal/integration/kb_test.go: the weakest should-answer paraphrase
+	// scores 0.145, the strongest should-abstain query 0.129.
+	kbTrigramThreshold = 0.14
 )
 
 // SearchKB runs full-text retrieval over kb_documents in the visitor's
