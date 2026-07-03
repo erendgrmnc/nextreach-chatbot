@@ -1,4 +1,4 @@
-import { FormEvent, useEffect, useRef, useState } from "react";
+import { FormEvent, KeyboardEvent, useEffect, useRef, useState } from "react";
 import {
   ChatMessage,
   MAX_EMAIL_CHARS,
@@ -9,8 +9,10 @@ import {
 } from "../api";
 import { useI18n } from "../i18n";
 
-// The remaining-characters hint appears once this few are left.
-const CHAR_HINT_THRESHOLD = 120;
+// The counter turns to the warning style once this few characters are left.
+const CHAR_WARN_THRESHOLD = 120;
+// The composer grows with the draft up to this height, then scrolls.
+const COMPOSER_MAX_HEIGHT_PX = 132;
 
 type WidgetPhase = "chat" | "fallback" | "submitted";
 
@@ -31,6 +33,7 @@ export function ChatWidget({ open, onClose }: ChatWidgetProps) {
   const [finalizedTicket, setFinalizedTicket] = useState("");
   const [fallbackError, setFallbackError] = useState("");
   const scrollAnchor = useRef<HTMLDivElement>(null);
+  const composerRef = useRef<HTMLTextAreaElement>(null);
 
   const greeting: ChatMessage = { role: "assistant", content: t("greeting") };
 
@@ -53,7 +56,26 @@ export function ChatWidget({ open, onClose }: ChatWidgetProps) {
     scrollAnchor.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages, streamingReply, toolStatus]);
 
+  useEffect(() => {
+    resizeComposer();
+  }, [draft]);
+
   const remainingChars = MAX_MESSAGE_CHARS - draft.length;
+
+  // The composer grows with its content up to a cap, then scrolls inside.
+  function resizeComposer() {
+    const composer = composerRef.current;
+    if (!composer) return;
+    composer.style.height = "auto";
+    composer.style.height = `${Math.min(composer.scrollHeight, COMPOSER_MAX_HEIGHT_PX)}px`;
+  }
+
+  function handleComposerKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
+    if (event.key === "Enter" && !event.shiftKey) {
+      event.preventDefault();
+      void handleSend(event);
+    }
+  }
 
   async function handleSend(event: FormEvent) {
     event.preventDefault();
@@ -163,20 +185,29 @@ export function ChatWidget({ open, onClose }: ChatWidgetProps) {
             <div ref={scrollAnchor} />
           </div>
           <form className="widget-composer" onSubmit={handleSend}>
-            <input
+            <textarea
+              ref={composerRef}
               value={draft}
               onChange={(event) => setDraft(event.target.value)}
+              onKeyDown={handleComposerKeyDown}
               placeholder={t("composerPlaceholder")}
               aria-label="Your message"
               maxLength={MAX_MESSAGE_CHARS}
+              rows={1}
               disabled={busy}
             />
-            {remainingChars <= CHAR_HINT_THRESHOLD && (
+            {draft.length > 0 && (
               <span
-                className={`char-hint ${remainingChars <= 0 ? "char-hint-limit" : ""}`}
+                className={`char-hint ${
+                  remainingChars <= 0
+                    ? "char-hint-limit"
+                    : remainingChars <= CHAR_WARN_THRESHOLD
+                      ? "char-hint-warn"
+                      : ""
+                }`}
                 aria-live="polite"
               >
-                {remainingChars} {t("charsLeft")}
+                {draft.length}/{MAX_MESSAGE_CHARS}
               </span>
             )}
             <button type="submit" disabled={busy || !draft.trim()}>
