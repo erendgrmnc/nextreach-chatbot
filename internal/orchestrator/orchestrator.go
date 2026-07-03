@@ -73,6 +73,19 @@ func (o *Orchestrator) HandleMessage(ctx context.Context, conversation store.Con
 		return TurnResult{ConversationStatus: store.ConversationActive}, nil
 	}
 
+	// Off-topic lockdown: after a streak of unrelated turns the LLM stops
+	// being called at all (spend guard); a product keyword re-opens the door.
+	if state.OffTopicLockdown() && !lead.MentionsProduct(userText) {
+		turn := &turnContext{conversation: conversation, state: &state}
+		if err := o.emitFinalText(ctx, turn, offTopicReplyFor(state.Language), emit); err != nil {
+			return TurnResult{}, err
+		}
+		if err := o.store.SaveState(ctx, conversation.ID, state); err != nil {
+			return TurnResult{}, err
+		}
+		return TurnResult{ConversationStatus: store.ConversationActive}, nil
+	}
+
 	history, err := o.store.History(ctx, conversation.ID)
 	if err != nil {
 		return TurnResult{}, err
@@ -81,6 +94,13 @@ func (o *Orchestrator) HandleMessage(ctx context.Context, conversation store.Con
 	turn := &turnContext{conversation: conversation, state: &state}
 	if err := o.runToolLoop(ctx, turn, history, emit); err != nil {
 		return TurnResult{}, err
+	}
+
+	if turnWasOffTopic(turn, userText) {
+		state.OffTopicTurns++
+		state.OffTopicStreak++
+	} else {
+		state.OffTopicStreak = 0
 	}
 
 	if err := o.store.SaveState(ctx, conversation.ID, state); err != nil {
@@ -103,7 +123,22 @@ type turnContext struct {
 	// emailCapturedThisTurn blocks finalize until the visitor confirms on a
 	// later turn — handing over the email is not the confirmation (plan §3).
 	emailCapturedThisTurn bool
-	ticketID              string
+	// offTopic is set when the model flags this turn as unrelated to
+	// NextReach via update_lead.
+	offTopic bool
+	// slotsApplied is set when any update_lead merge landed a value this turn.
+	slotsApplied bool
+	ticketID     string
+}
+
+// turnWasOffTopic combines the model's flag with a deterministic fallback:
+// a turn that landed no slots, touched no KB, produced no ticket and never
+// mentioned the product is junk even if the model forgot to flag it.
+func turnWasOffTopic(turn *turnContext, userText string) bool {
+	if turn.offTopic {
+		return true
+	}
+	return !turn.slotsApplied && !turn.kbUsed && turn.ticketID == "" && !lead.MentionsProduct(userText)
 }
 
 func (o *Orchestrator) runToolLoop(ctx context.Context, turn *turnContext, history []llm.Message, emit Emitter) error {
@@ -181,7 +216,13 @@ func (o *Orchestrator) executeUpdateLead(turn *turnContext, args json.RawMessage
 	if err := json.Unmarshal(args, &update); err != nil {
 		return toolError("invalid update_lead arguments")
 	}
+	if update.OffTopic {
+		turn.offTopic = true
+	}
 	mergeResult := turn.state.Merge(update)
+	if len(mergeResult.Applied) > 0 {
+		turn.slotsApplied = true
+	}
 	for _, slot := range mergeResult.Applied {
 		if slot == lead.SlotEmail {
 			turn.emailCapturedThisTurn = true

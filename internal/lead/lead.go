@@ -93,6 +93,12 @@ type SlotState struct {
 	Language string `json:"language,omitempty"`
 	// VisitorTurns counts user messages; drives the hard stop and email cap.
 	VisitorTurns int `json:"visitor_turns,omitempty"`
+	// OffTopicTurns counts turns the model flagged as unrelated to NextReach;
+	// they never advance the email cap (there is no lead in them).
+	OffTopicTurns int `json:"off_topic_turns,omitempty"`
+	// OffTopicStreak counts consecutive off-topic turns; it resets on any
+	// engaged turn and drives the LLM-spend lockdown.
+	OffTopicStreak int `json:"off_topic_streak,omitempty"`
 }
 
 // Update is the argument payload of the update_lead tool (plan §5 contract).
@@ -105,6 +111,8 @@ type Update struct {
 	Name        string   `json:"name,omitempty"`
 	Email       string   `json:"email,omitempty"`
 	Declined    []string `json:"declined,omitempty"`
+	// OffTopic marks the current visitor turn as unrelated to NextReach.
+	OffTopic bool `json:"off_topic,omitempty"`
 }
 
 // MergeResult reports what a merge changed, for the tool result fed back to
@@ -214,8 +222,43 @@ func (s *SlotState) HardStop() bool {
 }
 
 // MustRequestEmail reports whether the pre-email question cap is spent.
+// Only engaged turns spend it - an off-topic exchange holds no lead worth
+// asking an email for.
 func (s *SlotState) MustRequestEmail() bool {
-	return s.Email == "" && s.VisitorTurns >= PreEmailQuestionCap
+	engagedTurns := s.VisitorTurns - s.OffTopicTurns
+	return s.Email == "" && engagedTurns >= PreEmailQuestionCap
+}
+
+// offTopicStreakLimit is how many consecutive unrelated turns the LLM
+// answers before the deterministic lockdown reply takes over (plan §8:
+// bounding anonymous LLM spend, cheapest defense first).
+const offTopicStreakLimit = 3
+
+// OffTopicLockdown reports whether the conversation has drifted so far off
+// NextReach that further LLM calls are wasted spend.
+func (s SlotState) OffTopicLockdown() bool {
+	return s.OffTopicStreak >= offTopicStreakLimit
+}
+
+// productKeywords re-opens a locked-down conversation: any of these in the
+// visitor's message reads as re-engagement, in either language.
+var productKeywords = []string{
+	"nextreach", "price", "pricing", "cost", "plan", "demo", "trial",
+	"integration", "integrate", "shopify", "woocommerce", "analytics",
+	"dashboard", "support", "help",
+	"fiyat", "ücret", "maliyet", "entegrasyon", "mağaza", "analitik",
+	"panel", "destek", "yardım", "deneme",
+}
+
+// MentionsProduct reports whether the text touches a NextReach topic.
+func MentionsProduct(text string) bool {
+	lowered := strings.ToLower(text)
+	for _, keyword := range productKeywords {
+		if strings.Contains(lowered, keyword) {
+			return true
+		}
+	}
+	return false
 }
 
 var emailPattern = regexp.MustCompile(`^[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}$`)

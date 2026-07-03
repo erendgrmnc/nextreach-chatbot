@@ -35,6 +35,21 @@ func finalizedReplyFor(language string) string {
 	return finalizedReplyEnglish
 }
 
+// Off-topic lockdown replies: served without an LLM call once the streak
+// limit is hit, until a product keyword re-engages the conversation.
+const (
+	offTopicReplyEnglish = "I can only help with NextReach topics - pricing, integrations, demos or support. Is there anything about NextReach I can answer?"
+	offTopicReplyTurkish = "Yalnızca NextReach konularında yardımcı olabilirim - fiyatlandırma, entegrasyonlar, demo veya destek. NextReach ile ilgili yanıtlayabileceğim bir şey var mı?"
+)
+
+// offTopicReplyFor picks the lockdown reply in the visitor's language.
+func offTopicReplyFor(language string) string {
+	if language == lead.LanguageTurkish {
+		return offTopicReplyTurkish
+	}
+	return offTopicReplyEnglish
+}
+
 // priceClaimPattern matches money amounts, currency-coded numbers, per-period
 // prices and percentages - the claims that must come from the KB, never from
 // the model's memory.

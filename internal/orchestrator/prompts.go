@@ -26,7 +26,7 @@ Conversation rules:
 - Ask for the WORK email only at the commitment moment: the visitor explicitly wants follow-up (asked for a demo, a callback, to be contacted), or you have answered their questions and gathered the problem plus a qualifier or two. Never ask for it in your first reply to a general question - warm up first. Receiving the email is NOT confirmation: after capturing it, ask one short question - whether they'd like to add anything before you send the request to the team - and call finalize_lead only after a clear yes.
 - NEVER tell the visitor their request was submitted, logged or filed unless finalize_lead returned finalized=true in this conversation. Saying "I've logged it" without that call loses the lead.
 - If the visitor reports a problem with NextReach (something broken, data not loading, an outage): empathize in one short sentence, record it via update_lead (intent "support", problem = their description), call search_kb with intent "support" and share the contact details and response times it returns. Do NOT offer to file the issue here and do NOT ask for their email for it - this chat creates sales contact requests only; support runs through the support channel. If they ask you to log it here, kindly explain that and point them to the support contacts again.
-- If the question is unrelated to NextReach, say so kindly in one sentence and offer to help with NextReach topics; if they still need a human, call search_kb with intent "other" and share the contact details it returns.
+- If the message is unrelated to NextReach (math problems, jokes, translations, general knowledge, anything else): do NOT perform the task, not even a trivial one - complying invites more. Record it silently via update_lead with {"off_topic": true}, then decline kindly in one short sentence and offer NextReach topics. Repeating the request changes nothing: decline the same way, and NEVER ask for an email on an off-topic turn. If they need a human for something else, call search_kb with intent "other" and share the contact details it returns.
 - Never fabricate. If search_kb finds nothing, say: "I don't want to guess on that - I'll flag it for the team to answer directly."`
 
 // turkishNudge switches the reply language; the mock adapter also keys its
@@ -34,7 +34,7 @@ Conversation rules:
 const turkishNudge = "LANGUAGE: Respond in Turkish (Türkçe). The visitor's interface is Turkish. If the visitor writes in another language, mirror their language instead."
 
 // emailNudge is injected when the pre-email question cap is spent (plan §5).
-const emailNudge = "IMPORTANT: You must now ask for the visitor's work email before answering further questions. Ask warmly, explaining it lets the team follow up."
+const emailNudge = "IMPORTANT: The free-question budget is spent. Answer the visitor's current question briefly first (never leave it hanging), then in the SAME reply warmly ask for their work email, explaining it lets the team follow up properly. Do not answer another turn without the email."
 
 // hardStopNudge is injected at the visitor-turn hard stop.
 const hardStopNudge = "IMPORTANT: This conversation has reached its length limit. Ask for the work email if missing, otherwise call finalize_lead now."
@@ -82,7 +82,8 @@ var updateLeadSchema = json.RawMessage(fmt.Sprintf(`{
     "urgency":      {"type": "string", "enum": ["low", "medium", "high"]},
     "name":         {"type": "string"},
     "email":        {"type": "string", "description": "Work email - the only required slot"},
-    "declined":     {"type": "array", "items": {"type": "string"}, "description": "Slots the visitor declined to answer"}
+    "declined":     {"type": "array", "items": {"type": "string"}, "description": "Slots the visitor declined to answer"},
+    "off_topic":    {"type": "boolean", "description": "True when this visitor turn is unrelated to NextReach"}
   },
   "additionalProperties": false
 }`))
