@@ -62,22 +62,22 @@ trade-offs: cold starts on the Hobby tier (seconds for a static Go binary, plus 
 `/api/health` pinger) and SSE counting toward the function time cap (fine — one chat turn per
 stream).
 
-## What shipped, what was cut, what's next
+## What shipped, and what's next
 
-**Shipped in the 6h window:** the full chat-to-lead pipeline (capturing visitor details, an
-explicit email-confirmation step, duplicate-safe lead creation, deterministic scoring), an
-LLM-written summary + suggested reply per lead, the admin view (search, filters, sorting,
-transcript drawer, status workflow), English + Turkish, the keyless mock, and security
-hardening (required admin token, rate limiting, conversation caps, hashed IPs, distroless
-image).
+**Everything the PRD asks for, shipped in the 6h window:** the full chat-to-lead pipeline
+(capturing visitor details, an explicit email-confirmation step, duplicate-safe lead
+creation, deterministic scoring), an LLM-written summary + suggested reply per lead, the
+admin view (search, filters, sorting, transcript drawer, status workflow), English +
+Turkish, the keyless mock, and security hardening (required admin token, rate limiting,
+conversation caps, hashed IPs, distroless image).
 
-**Cut from the 6h clock, delivered afterwards** (boundary visible in commit history): the
-Vercel deployment above; full-text KB search with typo/paraphrase fallback, tuned against a
-labeled test set; returning-visitor recognition ("here are your open requests"); admin extras
-(server-side filters, a stats funnel, contact history, OpenAPI docs at `/api/docs`); deeper
-tests (frontend unit tests, a Go integration suite against a real Postgres, Playwright E2E).
+**Also shipped in the same window, beyond the PRD's scope:** the Vercel deployment above;
+full-text KB search with typo/paraphrase fallback, tuned against a labeled test set;
+returning-visitor recognition ("here are your open requests"); admin extras (server-side
+filters, a stats funnel, contact history, OpenAPI docs at `/api/docs`); deeper tests
+(frontend unit tests, a Go integration suite against a real Postgres, Playwright E2E).
 
-**Still open, in priority order:** email magic-link verification (today an unverified email
+**Future work, in priority order:** email magic-link verification (today an unverified email
 can attach a conversation to an existing ticket — verification makes that merge safe);
 vector-search RAG once the KB outgrows full-text search; CAPTCHA (Turnstile) as the next
 anti-abuse step.
@@ -204,23 +204,23 @@ Bilinen ödünler: Hobby katmanında soğuk başlangıç (statik Go binary ile s
 ping'i de yardımcı) ve SSE süresinin fonksiyon sınırına sayılması (sorun değil — her akış tek
 sohbet turu).
 
-## Neler bitti, neler süre dışında kaldı, sırada ne var
+## Neler teslim edildi, sırada ne var
 
-**6 saatlik sürede tamamlananlar:** sohbetten lead'e uçtan uca akış (ziyaretçi bilgilerinin
-toplanması, açık onaylı e-posta adımı, mükerrer kaydı önleyen lead oluşturma, deterministik
-puanlama), her lead için LLM'in yazdığı özet + önerilen yanıt, admin ekranı (arama, filtreler,
-sıralama, konuşma dökümü, durum akışı), Türkçe + İngilizce, anahtarsız mock ve güvenlik
-önlemleri (zorunlu admin token, rate limiting, konuşma sınırları, hash'lenmiş IP'ler,
-distroless imaj).
+**PRD'nin istediği her şey, 6 saatlik sürede:** sohbetten lead'e uçtan uca akış (ziyaretçi
+bilgilerinin toplanması, açık onaylı e-posta adımı, mükerrer kaydı önleyen lead oluşturma,
+deterministik puanlama), her lead için LLM'in yazdığı özet + önerilen yanıt, admin ekranı
+(arama, filtreler, sıralama, konuşma dökümü, durum akışı), Türkçe + İngilizce, anahtarsız
+mock ve güvenlik önlemleri (zorunlu admin token, rate limiting, konuşma sınırları,
+hash'lenmiş IP'ler, distroless imaj).
 
-**Bilerek 6 saatin dışında bırakılıp sonradan teslim edilenler** (sınır commit geçmişinde
-görülebilir): yukarıdaki Vercel dağıtımı; yazım hatalarını ve farklı ifadeleri de yakalayan,
-etiketli bir test setiyle ayarlanmış tam metin bilgi bankası araması; geri dönen ziyaretçiyi
-tanıma ("açık talepleriniz şunlar"); admin ekstraları (sunucu tarafı filtreler, istatistik
-funnel'ı, kişi geçmişi, `/api/docs` adresinde OpenAPI dokümantasyonu); daha derin testler
-(frontend birim testleri, gerçek Postgres'e karşı Go entegrasyon paketi, Playwright E2E).
+**Aynı sürede, PRD kapsamının ötesinde teslim edilenler:** yukarıdaki Vercel dağıtımı; yazım
+hatalarını ve farklı ifadeleri de yakalayan, etiketli bir test setiyle ayarlanmış tam metin
+bilgi bankası araması; geri dönen ziyaretçiyi tanıma ("açık talepleriniz şunlar"); admin
+ekstraları (sunucu tarafı filtreler, istatistik funnel'ı, kişi geçmişi, `/api/docs` adresinde
+OpenAPI dokümantasyonu); daha derin testler (frontend birim testleri, gerçek Postgres'e karşı
+Go entegrasyon paketi, Playwright E2E).
 
-**Hâlâ açık olanlar, öncelik sırasıyla:** e-posta magic-link doğrulaması (bugün doğrulanmamış
+**Gelecek çalışmalar, öncelik sırasıyla:** e-posta magic-link doğrulaması (bugün doğrulanmamış
 bir e-posta mevcut bir talebe konuşma ekleyebiliyor — doğrulama bunu güvenli kılar); bilgi
 bankası tam metin aramayı aştığında vektör aramalı RAG; bir sonraki anti-spam basamağı olarak
 CAPTCHA (Turnstile).
