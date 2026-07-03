@@ -272,6 +272,12 @@ func (o *Orchestrator) executeFinalize(ctx context.Context, turn *turnContext) s
 	if turn.emailCapturedThisTurn {
 		return finalizeRefusal("the email was captured just now - before submitting, briefly recap and ask whether the visitor wants to add anything; call finalize_lead only after they confirm")
 	}
+	// One attempt at the company name before submitting - sales' top complaint
+	// is "who is this?" leads. Asked once; a decline or ignore is respected.
+	if state.Company == "" && !state.Declined[lead.SlotCompany] && !state.CompanyPrompted {
+		state.CompanyPrompted = true
+		return finalizeRefusal("ask which company the visitor is with (one short question) before submitting; if they decline or ignore it, call finalize_lead again and it will go through")
+	}
 	if !state.Enough() && !state.HardStop() {
 		return finalizeRefusal("not enough lead information yet: missing " + strings.Join(state.MissingSlots(), ", "))
 	}

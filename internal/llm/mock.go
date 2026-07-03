@@ -225,6 +225,9 @@ func (m *MockProvider) replyAfterFinalize(locale mockLocale, turnResults map[str
 	if echo.Finalized {
 		return Response{Content: locale.done}, true
 	}
+	if strings.Contains(echo.Reason, "company") {
+		return Response{Content: locale.almost + locale.questions["company"]}, true
+	}
 	return Response{Content: locale.almost + locale.questions["email"]}, true
 }
 

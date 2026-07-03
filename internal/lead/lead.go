@@ -99,6 +99,9 @@ type SlotState struct {
 	// OffTopicStreak counts consecutive off-topic turns; it resets on any
 	// engaged turn and drives the LLM-spend lockdown.
 	OffTopicStreak int `json:"off_topic_streak,omitempty"`
+	// CompanyPrompted marks that the finalize gate already demanded one
+	// attempt at the company name - asked once, never forced.
+	CompanyPrompted bool `json:"company_prompted,omitempty"`
 }
 
 // Update is the argument payload of the update_lead tool (plan §5 contract).
