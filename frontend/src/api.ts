@@ -48,6 +48,12 @@ export interface LeadDetail {
 
 const SESSION_STORAGE_KEY = "nextreach.session_id";
 
+// Input limits, mirrored from the server: bodies are capped at 4 KB
+// (maxMessageBytes), so 900 chars × worst-case 4-byte UTF-8 + JSON overhead
+// stays safely inside it. Email length follows RFC 5321.
+export const MAX_MESSAGE_CHARS = 900;
+export const MAX_EMAIL_CHARS = 254;
+
 // ApiError keeps the HTTP status so callers can react to 401 vs the rest.
 export class ApiError extends Error {
   constructor(

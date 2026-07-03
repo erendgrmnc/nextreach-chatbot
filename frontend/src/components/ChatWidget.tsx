@@ -1,11 +1,16 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
 import {
   ChatMessage,
+  MAX_EMAIL_CHARS,
+  MAX_MESSAGE_CHARS,
   ensureSession,
   streamMessage,
   submitFallbackForm,
 } from "../api";
 import { useI18n } from "../i18n";
+
+// The remaining-characters hint appears once this few are left.
+const CHAR_HINT_THRESHOLD = 120;
 
 type WidgetPhase = "chat" | "fallback" | "submitted";
 
@@ -48,10 +53,12 @@ export function ChatWidget({ open, onClose }: ChatWidgetProps) {
     scrollAnchor.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages, streamingReply, toolStatus]);
 
+  const remainingChars = MAX_MESSAGE_CHARS - draft.length;
+
   async function handleSend(event: FormEvent) {
     event.preventDefault();
     const content = draft.trim();
-    if (!content || busy || !sessionId) return;
+    if (!content || content.length > MAX_MESSAGE_CHARS || busy || !sessionId) return;
 
     setDraft("");
     setBusy(true);
@@ -116,8 +123,9 @@ export function ChatWidget({ open, onClose }: ChatWidgetProps) {
   async function handleFallbackSubmit(event: FormEvent) {
     event.preventDefault();
     const form = event.currentTarget as HTMLFormElement;
-    const email = (form.elements.namedItem("email") as HTMLInputElement).value;
-    const message = (form.elements.namedItem("message") as HTMLTextAreaElement).value;
+    const email = (form.elements.namedItem("email") as HTMLInputElement).value.trim();
+    const message = (form.elements.namedItem("message") as HTMLTextAreaElement).value.trim();
+    if (!email || !message) return;
     try {
       const ticketId = await submitFallbackForm(sessionId, email, message);
       setFinalizedTicket(ticketId);
@@ -160,8 +168,17 @@ export function ChatWidget({ open, onClose }: ChatWidgetProps) {
               onChange={(event) => setDraft(event.target.value)}
               placeholder={t("composerPlaceholder")}
               aria-label="Your message"
+              maxLength={MAX_MESSAGE_CHARS}
               disabled={busy}
             />
+            {remainingChars <= CHAR_HINT_THRESHOLD && (
+              <span
+                className={`char-hint ${remainingChars <= 0 ? "char-hint-limit" : ""}`}
+                aria-live="polite"
+              >
+                {remainingChars} {t("charsLeft")}
+              </span>
+            )}
             <button type="submit" disabled={busy || !draft.trim()}>
               {t("send")}
             </button>
@@ -172,8 +189,21 @@ export function ChatWidget({ open, onClose }: ChatWidgetProps) {
       {phase === "fallback" && (
         <form className="widget-fallback" onSubmit={handleFallbackSubmit}>
           <p>{t("fallbackIntro")}</p>
-          <input name="email" type="email" placeholder={t("fallbackEmail")} required />
-          <textarea name="message" placeholder={t("fallbackMessage")} rows={4} required />
+          <input
+            name="email"
+            type="email"
+            placeholder={t("fallbackEmail")}
+            maxLength={MAX_EMAIL_CHARS}
+            autoComplete="email"
+            required
+          />
+          <textarea
+            name="message"
+            placeholder={t("fallbackMessage")}
+            rows={4}
+            maxLength={MAX_MESSAGE_CHARS}
+            required
+          />
           {fallbackError && <p className="form-error">{fallbackError}</p>}
           <button type="submit">{t("fallbackSubmit")}</button>
         </form>
